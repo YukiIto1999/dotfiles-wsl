@@ -33,6 +33,11 @@ let
       rootMarkers = [ "." ];
     }
     // lib.optionalAttrs (initializationOptions != { }) { initOptions = initializationOptions; };
+  # OMP 組込みの typescript-native は tsc（project の node_modules か、PATH では tsgo への link）を起動し、
+  # 同じ project で tsgo と二重に常駐する（2026-11-28 の book-props で tsc と tsgo が各約 240 MB）
+  duplicateBuiltinLsp = lib.optionalAttrs (cfg.toolchain.lsp ? typescript) {
+    typescript-native.disabled = true;
+  };
   lspConfig = (pkgs.formats.json { }).generate "omp-lsp.json" (
     lib.mapAttrs' (
       name: server:
@@ -40,6 +45,7 @@ let
         encodeLsp (removeAttrs server [ "package" ])
       )
     ) cfg.toolchain.lsp
+    // duplicateBuiltinLsp
   );
 
   keyFromEnvironment = name: "!${lib.getExe' pkgs.coreutils "printenv"} ${name}";

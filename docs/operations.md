@@ -68,7 +68,8 @@ root の ext4 は discard なしで mount し、定期の fstrim も動かさな
 wsl.exe --manage NixOS --compact
 ```
 
-WSL は distribution を止めて圧縮中として固定し、VHDX を VM に繋いで fsck の discard で ext4 の空き block を解放してから、Windows 側で VHDX を compact する。固定している間は起動の要求を断るので、Orca や Chrome の browser relay 拡張が繋ぎ直しても VHDX を奪えない。WSL の中で先に fstrim を実行する必要もない。
+WSL は distribution を止めて圧縮中として固定し、VHDX を VM に繋いで fsck の discard で ext4 の空き block を解放してから、Windows 側で VHDX を compact する。固定している間は起動の要求を断るので（WSL の `LxssUserSession.cpp` では、instance を作る `_CreateInstance` が必ず `_EnsureNotLocked` を通る）、Orca や Chrome の browser relay 拡張が繋ぎ直しても VHDX を奪えない。WSL の中で先に fstrim を実行する必要もない。
+command が失敗したら、表示された error を記録し、`wsl.exe --list --verbose` で distribution が `Stopped` に戻ったことを確かめてから、同じ command をもう一度実行する。二度目も使用中で失敗するなら、WSL 以外の process（backup や検索の index など）が VHDX を開いている可能性があるので、`Get-WinEvent -LogName Microsoft-Windows-VHDMP-Operational -MaxEvents 50` で失敗の時刻と状態を確かめる。
 
 `wsl.exe --shutdown` の後に `diskpart` で compact する手順は使わない。2026-11-28 には、停止の 6 秒後に WSL が VM を起動し直して VHDX を繋ぎ、diskpart の `attach vdisk` は使用中で失敗した。起動し直した主体は記録に残らなかった。
 

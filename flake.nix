@@ -132,7 +132,6 @@
         shellcheck = runCheck "shellcheck" [ pkgs.shellcheck ] ''
           cd ${source}
           shellcheck --shell=bash \
-            workstation/memory/reserve-swap.sh \
             workstation/wsl/impl/wslview.sh \
             workstation/wsl/impl/smoke-windows.sh \
             workstation/rebuild/rebuild.sh \

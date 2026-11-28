@@ -11,7 +11,6 @@ let
     algorithm = "lzo-rle";
     priority = 100;
   };
-  reserveSwapFile = "/var/lib/dotfiles-agent-swap/reserve.swap";
   userMemoryMaxPercent = 100 - cfg.user.hostReservePercent;
   pageblockKbytes = 2048;
   lowmemZones = 2;
@@ -154,23 +153,6 @@ in
     systemd.oomd = {
       enable = true;
       enableUserSlices = true;
-    };
-
-    systemd.services.dotfiles-agent-reserve-swap = {
-      description = "Activate provisioned agent swap reserve";
-      wantedBy = [ "multi-user.target" ];
-      restartIfChanged = false;
-      stopIfChanged = false;
-      unitConfig.ConditionPathExists = reserveSwapFile;
-      path = [
-        pkgs.util-linux
-        pkgs.gnugrep
-      ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        ExecStart = "${pkgs.writeShellScript "dotfiles-agent-reserve-swap" (builtins.readFile ./reserve-swap.sh)} ${lib.escapeShellArg reserveSwapFile}";
-      };
     };
 
     # zram-generator は WSL を container と判定して unit 生成を省略するため、

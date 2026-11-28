@@ -174,7 +174,6 @@ in
   imports = [
     ./mcp/module.nix
     ./omp/module.nix
-    ./transition.nix
   ];
 
   options.dotfiles.agents = {

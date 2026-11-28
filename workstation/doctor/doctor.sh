@@ -59,15 +59,7 @@ else
     "if new WSL terminals hang, close idle agent sessions to free memory; a WSL restart clears it"
 fi
 
-# 6. Agent sessions started before the redesign still use the transition commands.
-old_sessions=$(pgrep -fc 'impl/supervise\.py' || true)
-if [ "${old_sessions:-0}" -eq 0 ]; then
-  pass "no session of the old agent runtime is running; agents/transition.nix can be deleted"
-else
-  warn "$old_sessions session(s) of the old agent runtime are running" "in each: /exit, then omp --resume; then delete agents/transition.nix"
-fi
-
-# 7. Leftover processes in agent scopes whose client has exited.
+# 6. Leftover processes in agent scopes whose client has exited.
 slice_cgroup=$(systemctl --user show -P ControlGroup agents.slice 2>/dev/null)
 if [ -n "$slice_cgroup" ]; then
   for scope_dir in /sys/fs/cgroup"$slice_cgroup"/*.scope; do
@@ -87,14 +79,14 @@ if [ -n "$slice_cgroup" ]; then
   done
 fi
 
-# 8. Knowledge services.
+# 7. Knowledge services.
 if curl -fsS -m 5 "$hindsight_url/health" >/dev/null 2>&1; then
   pass "Hindsight answers at $hindsight_url"
 else
   fail "Hindsight does not answer at $hindsight_url" "systemctl status docker-hindsight.service"
 fi
 
-# 9. Scheduled agent jobs: a failed last run is a failure until the next success.
+# 8. Scheduled agent jobs: a failed last run is a failure until the next success.
 #    Result is reset to success when a deploy reloads the unit, while ExecMainStatus keeps the last exit code.
 for unit in $(systemctl --user list-units --all --no-legend --plain 'dotfiles-*.service' 2>/dev/null | awk '{print $1}'); do
   result=$(systemctl --user show -P Result "$unit")
@@ -107,7 +99,7 @@ for unit in $(systemctl --user list-units --all --no-legend --plain 'dotfiles-*.
   fi
 done
 
-# 10. The architecture-standard clone is refreshed daily.
+# 9. The architecture-standard clone is refreshed daily.
 if [ -d "$standard_clone/.git" ]; then
   fetched=$(stat -c %Y "$standard_clone/.git/FETCH_HEAD" 2>/dev/null || stat -c %Y "$standard_clone/.git/HEAD")
   age_hours=$((($(date +%s) - fetched) / 3600))
@@ -120,7 +112,7 @@ else
   warn "architecture-standard clone missing at $standard_clone" "dotfiles-standard-sync"
 fi
 
-# 11. Test containers left by interrupted tests. testcontainers-rs has no reaper (Ryuk), so a killed, aborted or
+# 10. Test containers left by interrupted tests. testcontainers-rs has no reaper (Ryuk), so a killed, aborted or
 #     failed-to-start test leaves its containers running or stopped, and nothing removes them on its own.
 #     Six hours is longer than any test run here; younger containers may still belong to a running test.
 if command -v docker >/dev/null 2>&1; then

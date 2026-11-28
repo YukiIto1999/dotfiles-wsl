@@ -67,6 +67,11 @@ WSL は NAT モードで動かす。
   - DNS client の否定キャッシュの無効化、`Tcp1323Opts`、`EnablePMTUBHDetect`。
 - IPv4 は光BBユニットが IPv6 の上へ包んで運ぶので、経路の MTU は 1460 になる。PMTU の探索と MSS の書き換えが効いているため、MTU は変えない。
 
+## 仮想 disk と page file
+
+- WSL の root（`ext4.vhdx`）は D: の QLC の SATA SSD（1 TB）にあり、C: は NVMe の SSD（512 GB）である。root の ext4 は discard なしで mount し、消した領域は保守の時間に回収する（[運用](operations.md#仮想-disk-の容量回収)）。
+- Windows の page file は C: に置く。自動管理の Windows は D: を選んでいて、Windows の paging（WSL の VM の memory の追い出しを含む）が VHDX と同じ disk で WSL の I/O と競合していた。2026-11-28 に C: のシステム管理サイズへ移した。
+
 ## 記憶と知識
 
 Hindsightの検索は機能するが、使い方に問題があった（古い決定が新しい決定より上位に返る、毎回の注入に3〜5秒かかる、必ず守るべき決定を確率的な検索に置いていた）。現在の使い方は次のとおり。

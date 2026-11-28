@@ -61,6 +61,18 @@ HindsightのAPIは`127.0.0.1:3111`である。OMPのhookと記憶のMCP server�
 
 retain入力は設定した外部LLMへ送られる。明示的な保存と記憶の収穫の入力はSOPS secretへ追加するものではなく、indicator filteringもsecretやPIIを完全には検出しない。
 
+## ノートのバックアップ
+
+Windows のノート（`D:\Notes`）を `E:\NotesBackups\restic-notes` へ保存する restic のパスワードは、Windows 側では DPAPI で暗号化した file だけにあり、その Windows ユーザーでしか復号できない。Windows を入れ直したときにもバックアップを開けるよう、同じ値を `notes/restic_password` に置く。
+[`workstation/storage/module.nix`](../workstation/storage/module.nix) が主 user 所有の `/run/secrets/notes/restic_password` へ配備する。WSL から確認と復元を行うときは、lock を書かない読み取りから始める。
+
+```bash
+nix shell nixpkgs#restic -c restic -r /mnt/e/NotesBackups/restic-notes \
+  --password-file /run/secrets/notes/restic_password --no-lock snapshots
+```
+
+Windows 側でパスワードを変えたときは、同じ値をこの key へ入れ直す。
+
 OCI image digest は secret ではないため、暗号化済みファイルへ移さない。
 
 入口は [README](../README.md)、初回の host key 登録は[運用](operations.md#新しいpcへの導入)を参照する。

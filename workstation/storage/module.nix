@@ -7,6 +7,8 @@
 
 let
   cfg = config.dotfiles.workstation.storage;
+  notesResticKey = "notes/restic_password";
+  notesResticEnrolled = builtins.elem notesResticKey config.dotfiles.secrets.paths;
 in
 {
   options.dotfiles.workstation.storage = {
@@ -41,4 +43,10 @@ in
   config.services.fstrim.enable = false;
   # WSL では systemd-remount-fs が省略されるため同 unit での root 再 mount は不可
   config.wsl.wslConf.boot.command = "${lib.getExe' pkgs.util-linux "mount"} -o remount,nodiscard /";
+
+  # Windows のノートの restic リポジトリ（E:\NotesBackups\restic-notes）の鍵。Windows 側の DPAPI 保存は
+  # その Windows ユーザーでしか復号できないため、復元と確認は WSL からこの file で行う
+  config.sops.secrets.${notesResticKey} = lib.mkIf notesResticEnrolled {
+    owner = config.dotfiles.workstation.username;
+  };
 }

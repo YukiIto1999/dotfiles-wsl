@@ -44,6 +44,13 @@ in
   # WSL では systemd-remount-fs が省略されるため同 unit での root 再 mount は不可
   config.wsl.wslConf.boot.command = "${lib.getExe' pkgs.util-linux "mount"} -o remount,nodiscard /";
 
+  # 一時 directory を走査するだけの process でも atime が更新され、既定の判定では期限切れにならない。
+  # systemd 既定の tmp.conf を同名で置き換え、age-by から atime（a/A）だけを外す
+  config.environment.etc."tmpfiles.d/tmp.conf".text = ''
+    q /tmp 1777 root root bcmBM:10d
+    q /var/tmp 1777 root root bcmBM:30d
+  '';
+
   # Windows のノートの restic リポジトリ（E:\NotesBackups\restic-notes）の鍵。Windows 側の DPAPI 保存は
   # その Windows ユーザーでしか復号できないため、復元と確認は WSL からこの file で行う
   config.sops.secrets.${notesResticKey} = lib.mkIf notesResticEnrolled {

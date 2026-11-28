@@ -65,7 +65,9 @@ root の ext4 は discard なしで mount し、定期の fstrim も動かさな
 全 session の作業が終わった保守の時間に、次の順で回収する。
 
 1. WSL で `sudo fstrim -v /` を実行し、消した block を仮想 disk に未使用と伝える。これを飛ばすと、次の compact は ext4 が消した block を回収できない。
-2. 管理者の PowerShell で `wsl.exe --shutdown` を実行し、`diskpart` で `ext4.vhdx` を compact する。path は `Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | Get-ItemProperty | Select-Object DistributionName, BasePath` で確かめる。
+2. WSL を起動し直すアプリを終える。Chrome の OMP browser relay 拡張は native host（`wsl.exe ... omp browser-relay native-host`）との接続が切れるとすぐ繋ぎ直し、Orca も WSL 上の daemon へ繋ぎ直すので、どちらかが動いていると WSL は停止の数秒後に起動し、VHDX は使用中のままになる（2026-11-28 には停止の 1 秒後に Chrome が起動した）。Chrome と Orca は通知領域からも終了する。
+3. 管理者の PowerShell で `wsl.exe --shutdown` を実行し、`wsl.exe --list --running` が実行中の distribution は無いと答えることを確かめる。
+4. `diskpart` で `ext4.vhdx` を compact する。path は `Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | Get-ItemProperty | Select-Object DistributionName, BasePath` で確かめる。`attach vdisk readonly` が「別のプロセスが使用中」で失敗したら、手順 2 の終了漏れか WSL の再起動なので、手順 3 から繰り返す。
 
    ```text
    select vdisk file="D:\WSL\NixOS\ext4.vhdx"

@@ -6,9 +6,9 @@ Gitと`flake.lock`は設定の正本であり、CLIの認証、Atuinの履歴、
 `dotfiles-rebuild rollback`もこれらのdataを戻さない。
 新規構築とgenerationの切替は[運用](operations.md)を使う。
 
-root ext4ではonline fstrimとdiscardを使わないことを要求する。
+root ext4では、作業中に走るdiscard（mount option）と定期fstrimを使わないことを要求する。
 定期fstrimの無効化だけではdiscard無効の証拠にならず、WSLがrootをdiscard付きでmountしたhostはこの要件を満たさない。
-稼働中に自動remountやVHDの容量回収を行わず、容量回収は全WSLを停止できる保守時にWindows側で行う。
+稼働中に自動remountやVHDの容量回収を行わない。容量回収は全sessionの作業が終わった保守時に行い、手動のfstrimで消したblockを仮想diskへ伝えてから、全WSLを止めてWindows側でcompactする（[運用](operations.md#仮想-disk-の容量回収)）。fstrimを飛ばしたcompactは、ext4が消したblockを回収できない。
 
 ## 復旧対象
 

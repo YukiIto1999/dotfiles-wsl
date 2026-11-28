@@ -62,22 +62,17 @@ Windows の `.wslconfig` はこのrepoからは書き換えない。`dotfiles-ws
 ## 仮想 disk の容量回収
 
 root の ext4 は discard なしで mount し、定期の fstrim も動かさない（[データの復旧](recovery.md)）。WSL の中で消した領域は `ext4.vhdx` の中で使用中のまま残るので、Windows の drive の空きは増えず、SSD もその領域を空きとして扱えない。空きの少ない QLC の SSD では、これが書込みの遅さと摩耗につながる。
-全 session の作業が終わった保守の時間に、次の順で回収する。
+全 session の作業が終わった保守の時間に、管理者の PowerShell で次を実行する（`NixOS` は host の `dotfiles.workstation.wsl.distroName`）。
 
-1. WSL で `sudo fstrim -v /` を実行し、消した block を仮想 disk に未使用と伝える。これを飛ばすと、次の compact は ext4 が消した block を回収できない。
-2. WSL を起動し直すアプリを終える。Chrome の OMP browser relay 拡張は native host（`wsl.exe ... omp browser-relay native-host`）との接続が切れるとすぐ繋ぎ直し、Orca も WSL 上の daemon へ繋ぎ直すので、どちらかが動いていると WSL は停止の数秒後に起動し、VHDX は使用中のままになる（2026-11-28 には停止の 1 秒後に Chrome が起動した）。Chrome と Orca は通知領域からも終了する。
-3. 管理者の PowerShell で `wsl.exe --shutdown` を実行し、`wsl.exe --list --running` が実行中の distribution は無いと答えることを確かめる。
-4. `diskpart` で `ext4.vhdx` を compact する。path は `Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | Get-ItemProperty | Select-Object DistributionName, BasePath` で確かめる。`attach vdisk readonly` が「別のプロセスが使用中」で失敗したら、手順 2 の終了漏れか WSL の再起動なので、手順 3 から繰り返す。
+```powershell
+wsl.exe --manage NixOS --compact
+```
 
-   ```text
-   select vdisk file="D:\WSL\NixOS\ext4.vhdx"
-   attach vdisk readonly
-   compact vdisk
-   detach vdisk
-   exit
-   ```
+WSL は distribution を止めて圧縮中として固定し、VHDX を VM に繋いで fsck の discard で ext4 の空き block を解放してから、Windows 側で VHDX を compact する。固定している間は起動の要求を断るので、Orca や Chrome の browser relay 拡張が繋ぎ直しても VHDX を奪えない。WSL の中で先に fstrim を実行する必要もない。
 
-sparse VHD（`wsl.exe --manage <distro> --set-sparse true`）は使わない。WSL 2.5.6 以降はデータ破損の恐れを理由に `--allow-unsafe` なしでは拒み、sparse の file は diskpart で compact できない。
+`wsl.exe --shutdown` の後に `diskpart` で compact する手順は使わない。2026-11-28 には、停止の 6 秒後に WSL が VM を起動し直して VHDX を繋ぎ、diskpart の `attach vdisk` は使用中で失敗した。起動し直した主体は記録に残らなかった。
+
+sparse VHD（`wsl.exe --manage <distro> --set-sparse true`）は使わない。WSL 2.5.6 以降はデータ破損の恐れを理由に `--allow-unsafe` なしでは拒み、sparse の file は compact できない。
 
 ## 不調の調べ方
 

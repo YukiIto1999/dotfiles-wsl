@@ -62,7 +62,7 @@ Windows の `.wslconfig` はこのrepoからは書き換えない。`dotfiles-ws
 ## 仮想 disk の容量回収
 
 root の ext4 は discard なしで mount し、定期の fstrim も動かさない（[データの復旧](recovery.md)）。WSL の中で消した領域は `ext4.vhdx` の中で使用中のまま残るので、Windows の drive の空きは増えず、SSD もその領域を空きとして扱えない。空きの少ない QLC の SSD では、これが書込みの遅さと摩耗につながる。
-全 session の作業が終わった保守の時間に、管理者の PowerShell で次を実行する（`NixOS` は host の `dotfiles.workstation.wsl.distroName`）。
+全 session の作業が終わった保守の時間に、管理者の PowerShell で次を実行する（`NixOS` は host の `dotfiles.workstation.wsl.distroName`）。終わるまで WSL は使えない。2026-11-28 の実行では、786 GiB の VHDX が 666 GiB になるまで約 53 分かかった。
 
 ```powershell
 wsl.exe --manage NixOS --compact

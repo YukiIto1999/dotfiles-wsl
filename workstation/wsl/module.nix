@@ -25,9 +25,16 @@ let
   + lib.optionalString (
     wsl.windowsConfig.swapGiB != null
   ) "swap=${toString wsl.windowsConfig.swapGiB}GB\n"
+  # instanceIdleTimeout: wsl.exe の client が無くなっても、systemd の service、timer、container を動かし続ける。
+  # autoMemoryReclaim: VM の CPU が 2 分続けて 0.5% 以下のときだけ動くので作業中の cache は残り、
+  # 作業が止まった後に cache を少しずつ Windows へ返す（既定の dropCache は一度に全部捨てる）
   + ''
 
+    [general]
+    instanceIdleTimeout=-1
+
     [experimental]
+    autoMemoryReclaim=gradual
     sparseVhd=${lib.boolToString cfg.storage.vhd.sparse}
   '';
   wslConfig = pkgs.writeShellApplication {

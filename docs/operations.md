@@ -59,6 +59,24 @@ Windows の `.wslconfig` はこのrepoからは書き換えない。`dotfiles-ws
 - OMP: `dotfiles-omp-update.timer` が毎日 profile（`~/.local/state/nix/profiles/omp`）を最新へ更新し、起動確認に失敗すれば元へ戻す。手動では `systemctl --user start dotfiles-omp-update.service`。profile が無い間は flake input `llm-agents` の固定版で起動する。
 - architecture-standard の skill: `dotfiles-standard-sync.timer` が毎日公開版を取り込む。すぐに取り込むときは `dotfiles-standard-sync`。
 
+## 仮想 disk の容量回収
+
+root の ext4 は discard なしで mount し、定期の fstrim も動かさない（[データの復旧](recovery.md)）。WSL の中で消した領域は `ext4.vhdx` の中で使用中のまま残るので、Windows の drive の空きは増えず、SSD もその領域を空きとして扱えない。空きの少ない QLC の SSD では、これが書込みの遅さと摩耗につながる。
+全 session の作業が終わった保守の時間に、次の順で回収する。
+
+1. WSL で `sudo fstrim -v /` を実行し、消した block を仮想 disk に未使用と伝える。これを飛ばすと、次の compact は ext4 が消した block を回収できない。
+2. 管理者の PowerShell で `wsl.exe --shutdown` を実行し、`diskpart` で `ext4.vhdx` を compact する。path は `Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | Get-ItemProperty | Select-Object DistributionName, BasePath` で確かめる。
+
+   ```text
+   select vdisk file="D:\WSL\NixOS\ext4.vhdx"
+   attach vdisk readonly
+   compact vdisk
+   detach vdisk
+   exit
+   ```
+
+sparse VHD（`wsl.exe --manage <distro> --set-sparse true`）は使わない。WSL 2.5.6 以降はデータ破損の恐れを理由に `--allow-unsafe` なしでは拒み、sparse の file は diskpart で compact できない。
+
 ## 不調の調べ方
 
 まず `dotfiles-doctor` を実行する。各項目は対処の操作を示す。

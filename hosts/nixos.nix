@@ -20,9 +20,10 @@
           "8.8.8.8"
         ];
         extraDrives = [ "G:" ];
+        # processors は WSL の既定（Windows の全論理 CPU、この機体は 24）に任せる。root scheduler の vCPU は
+        # Windows の通常の thread で、上限は Windows の分を確保せず WSL を 6 core 相当に止めるだけだった
         windowsConfig = {
           memoryGiB = 48;
-          processors = 12;
           swapGiB = 16;
         };
       };

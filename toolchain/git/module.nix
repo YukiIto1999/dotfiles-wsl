@@ -92,6 +92,8 @@ in
     {
       programs.git = {
         enable = true;
+        # GitHub の LFS で画像やフォントを持つ repository（okechika-archive など）を clone と checkout できるようにする
+        lfs.enable = true;
         settings = {
           init.defaultBranch = "main";
           pull.rebase = false;

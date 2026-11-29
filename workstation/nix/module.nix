@@ -58,6 +58,8 @@ in
     max-free = cfg.nix.targetFreeGiB * gibibyte;
     max-jobs = cfg.nix.maxJobs;
     inherit (cfg.nix) cores;
+    # ~/.nix-profile と ~/.nix-defexpr を home 直下に作らず、~/.local/state/nix へ置く
+    use-xdg-base-directories = true;
   };
 
   # 常時起動でない WSL で取りこぼした GC を次回起動で補完

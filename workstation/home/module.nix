@@ -6,6 +6,15 @@
 
 let
   cfg = config.dotfiles.workstation;
+  # 既定で home 直下に置く道具の cache と data を XDG の場所へ寄せる。
+  # 再取得できる cache は ~/.cache、資格情報や設定も置き得る home は ~/.local/share に置く
+  toolDirectories = {
+    NUGET_PACKAGES = "$HOME/.cache/nuget/packages";
+    npm_config_cache = "$HOME/.cache/npm";
+    BUN_INSTALL_CACHE_DIR = "$HOME/.cache/bun";
+    CARGO_HOME = "$HOME/.local/share/cargo";
+    GRADLE_USER_HOME = "$HOME/.local/share/gradle";
+  };
 in
 {
   # Home Manager の activation は複数 unit の資材を配備する横断の入口
@@ -20,7 +29,11 @@ in
   config.home-manager.users.${cfg.username} = _: {
     home.stateVersion = "25.11";
 
-    home.sessionVariables.BROWSER = "wslview";
+    home.sessionVariables = toolDirectories // {
+      BROWSER = "wslview";
+    };
+    # login shell を通らない user service の build も同じ場所を使う
+    systemd.user.sessionVariables = toolDirectories;
     home.sessionPath = [ "$HOME/.local/bin" ];
 
     programs =

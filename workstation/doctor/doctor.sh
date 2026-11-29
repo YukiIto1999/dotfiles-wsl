@@ -37,7 +37,7 @@ free_gib=$(df --output=avail -BG / | tail -1 | tr -dc '0-9')
 if [ "${free_gib:-0}" -ge "$minimum_free_gib" ]; then
   pass "${free_gib} GiB free on /"
 else
-  fail "${free_gib} GiB free on / (threshold ${minimum_free_gib} GiB)" "nix-collect-garbage --delete-older-than 14d; clear large caches in ~/.cache"
+  fail "${free_gib} GiB free on / (threshold ${minimum_free_gib} GiB)" "nix-collect-garbage --delete-older-than 7d; clear large caches in ~/.cache"
 fi
 
 # 4. Memory pressure: sustained full stalls mean work is waiting on memory.

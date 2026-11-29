@@ -65,7 +65,7 @@ in
     automatic = true;
     dates = "weekly";
     persistent = true;
-    options = "--delete-older-than 14d";
+    options = "--delete-older-than 7d";
   };
   # 大規模store走査はAgentのビルドI/Oと競合してVHDを長時間停止させるため、
   # 自動optimiseは実行しない。必要な場合だけ全session停止後の保守で行う。

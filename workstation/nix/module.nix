@@ -67,6 +67,9 @@ in
     persistent = true;
     options = "--delete-older-than 7d";
   };
+  # 構成は flake で評価し、<nixpkgs> も flake registry で解決する。channel は使わないため、
+  # NIX_PATH からも外し、channel の state が古い nixpkgs を GC root として残さないようにする
+  config.nix.channel.enable = false;
   # 大規模store走査はAgentのビルドI/Oと競合してVHDを長時間停止させるため、
   # 自動optimiseは実行しない。必要な場合だけ全session停止後の保守で行う。
   config.nix.optimise.automatic = false;

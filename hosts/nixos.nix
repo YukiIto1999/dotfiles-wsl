@@ -1,6 +1,13 @@
 {
   dotfiles = {
-    toolchain.git.workIdentity = "~/projects/business/";
+    toolchain.git.scopedIdentities = {
+      work = [ "~/projects/business/" ];
+      # ARG の調査と道具は IWASHI08 の repository に置き、作者も IWASHI08 にそろえる
+      arg = [
+        "~/workspace/arg/"
+        "~/projects/personal/arg-capture/"
+      ];
+    };
 
     knowledge = {
       journal = {

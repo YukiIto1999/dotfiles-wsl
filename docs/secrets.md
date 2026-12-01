@@ -31,7 +31,7 @@ GitHub の MCP server は、OMP が起動するたびに [`agents/mcp/module.nix
 
 ## Identity
 
-default Git identity は常に宣言し、生成された Git 設定から読み込む。work identity は `dotfiles.toolchain.git.workIdentity` が設定されている場合だけ宣言され、指定した Git directory にだけ切り替わる。
+default Git identity は常に宣言し、生成された Git 設定から読み込む。`dotfiles.toolchain.git.scopedIdentities` の各名前（host ごとに宣言。例 `work`、`arg`）は、SOPS の `identity/<名前>/name` と `identity/<名前>/email` を `~/.config/git/<名前>-identity.conf` へ配備し、列挙した gitdir の Git directory にだけ切り替わる。
 
 identity の値は `identity/module.nix` の SOPS template を介して配備する。同 module は `secrets/sops/impl/user-secret-file.nix` を明示的に import し、user 所有と mode `0600` を一つの helper から設定する。生成後の Git 設定を直接編集せず、暗号化済み secret を編集して rebuild する。
 

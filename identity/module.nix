@@ -114,10 +114,10 @@ in
       "identity/default/name" = { };
       "identity/default/email" = { };
     }
-    // lib.optionalAttrs (config.dotfiles.toolchain.git.workIdentity != null) {
-      "identity/work/name" = { };
-      "identity/work/email" = { };
-    };
+    // lib.concatMapAttrs (name: _: {
+      "identity/${name}/name" = { };
+      "identity/${name}/email" = { };
+    }) config.dotfiles.toolchain.git.scopedIdentities;
 
   config.sops.templates =
     lib.optionalAttrs (cfg.accounts != [ ]) {
@@ -133,14 +133,15 @@ in
             userEmail = placeholder."identity/default/email";
           });
     }
-    // lib.optionalAttrs (config.dotfiles.toolchain.git.workIdentity != null) {
-      "git-work-identity" =
-        mkUserSecretFile "${homeDir}/${gitIdentityContract.destinations.work}"
-          (gitIdentity {
-            userName = placeholder."identity/work/name";
-            userEmail = placeholder."identity/work/email";
-          });
-    };
+    // lib.mapAttrs' (
+      name: _:
+      lib.nameValuePair "git-${name}-identity" (
+        mkUserSecretFile "${homeDir}/${gitIdentityContract.destinations.scoped name}" (gitIdentity {
+          userName = placeholder."identity/${name}/name";
+          userEmail = placeholder."identity/${name}/email";
+        })
+      )
+    ) config.dotfiles.toolchain.git.scopedIdentities;
 
   config.assertions = [
     {

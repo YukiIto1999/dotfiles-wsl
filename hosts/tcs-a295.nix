@@ -1,3 +1,3 @@
 {
-  dotfiles.toolchain.git.workIdentity = "~/projects/business/";
+  dotfiles.toolchain.git.scopedIdentities.work = [ "~/projects/business/" ];
 }

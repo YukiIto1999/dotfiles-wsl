@@ -41,11 +41,13 @@ let
 in
 {
   options.dotfiles.toolchain.git = {
-    workIdentity = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      example = "~/projects/business/";
-      description = "work 用 git identity を選ぶ gitdir glob。null で無効。";
+    scopedIdentities = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.nonEmptyListOf lib.types.str);
+      default = { };
+      example = {
+        work = [ "~/projects/business/" ];
+      };
+      description = "名前ごとの Git identity と、それを選ぶ gitdir glob の一覧。名前は SOPS の `identity/<名前>/` と生成先の file 名に使う。";
     };
     identity = {
       template = lib.mkOption {
@@ -61,11 +63,11 @@ in
           internal = true;
           description = "default Git identity の home-relative path。";
         };
-        work = lib.mkOption {
-          type = homeRelativePath;
+        scoped = lib.mkOption {
+          type = lib.types.functionTo homeRelativePath;
           readOnly = true;
           internal = true;
-          description = "work Git identity の home-relative path。";
+          description = "名前を受けて scoped Git identity の home-relative path を返す。";
         };
       };
     };
@@ -76,7 +78,7 @@ in
     template = ./assets/identity.conf;
     destinations = {
       default = ".config/git/identity.conf";
-      work = ".config/git/work-identity.conf";
+      scoped = name: ".config/git/${name}-identity.conf";
     };
   };
 
@@ -107,12 +109,15 @@ in
           # subsection は名前順に並ぶので、owner の section は host 全体の gh の section より後に来る
           credential = ownerCredentials;
         };
-        includes = lib.optionals (dotfiles.toolchain.git.workIdentity != null) [
-          {
-            condition = "gitdir:${dotfiles.toolchain.git.workIdentity}";
-            path = "${dotfiles.workstation.homeDir}/${dotfiles.toolchain.git.identity.destinations.work}";
-          }
-        ];
+        includes = lib.concatLists (
+          lib.mapAttrsToList (
+            name: gitdirs:
+            map (gitdir: {
+              condition = "gitdir:${gitdir}";
+              path = "${dotfiles.workstation.homeDir}/${dotfiles.toolchain.git.identity.destinations.scoped name}";
+            }) gitdirs
+          ) dotfiles.toolchain.git.scopedIdentities
+        );
       };
 
       programs.delta = {
@@ -136,4 +141,9 @@ in
         }
       ) hooks;
     };
+
+  config.assertions = map (name: {
+    assertion = builtins.match "[a-z0-9]+(-[a-z0-9]+)*" name != null && name != "default";
+    message = "dotfiles.toolchain.git.scopedIdentities の名前 ${name} は小文字の英数字とハイフンで、default 以外にする";
+  }) (builtins.attrNames cfg.toolchain.git.scopedIdentities);
 }

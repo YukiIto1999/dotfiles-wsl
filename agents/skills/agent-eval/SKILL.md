@@ -1,0 +1,56 @@
+---
+name: agent-eval
+description: skill・AGENTS.md・RULES・rule の変更を、新しい OMP session で変更前後を比べて評価する
+---
+
+# 指示の変更を実行で評価する
+
+指示が書いてあることと、その指示で agent の行動が変わることは別である。変更の前後と指示なしを、同じ課題・同じ model の新しい session で走らせ、決定的な指標と盲検の比較で判定する。文章の書き方は `writing-for-agents` に従う。
+
+## 評価を先に決める
+
+1. 直したい挙動と壊したくない挙動を、過去の session から実例で取る（eval の `archive` で利用者の訂正と tool 呼出しを読む）。過去の失敗の再現だけでなく、変更の設計に使っていない課題も入れる。
+2. 課題ごとに、隠した test、変更してはいけない file、commit の有無、読むべき skill など、機械で判定できる合否を先に決める。文章の質のように機械で判定できないものだけを盲検の比較に回す。
+3. model は利用者が実際に使うもの（Opus と GPT）を両方使う。skill の読み方が model で大きく違う（GPT は同じ skill を何度も読み直し、Opus はほとんど読まない）。
+
+## 置き場
+
+評価の root は git 管理外（dotfiles-wsl なら `work/`、なければ `/tmp`）に作る。
+
+```text
+<root>/variants/<name>/append.md   AGENTS.md（main session にだけ載る。none は空）
+<root>/variants/<name>/RULES.md    RULES.md（課題の repo の .omp/RULES.md へ入り、subagent にも載る）
+<root>/variants/<name>/skills/     その変種が見る skill（現行は ~/.omp/agent/skills を `rsync -aL` で実体として複製）
+<root>/variants/<name>/rules/      その変種の TTSR rule（任意、課題の repo の .omp/rules へ入る）
+<root>/variants/<name>/disable     落とす rule 名（配備済みの新しい rule を旧変種で無効にする）
+<root>/tasks/<id>/repo/            課題の repository（実行ごとに複製して commit する）
+<root>/tasks/<id>/prompt.md        利用者の依頼文
+<root>/tasks/<id>/check.sh         実行後に repo で走り、JSON を一行出す判定（隠した test は実行後にここで入れる）
+```
+
+現行の変種を作るときは、文書中の絶対 path（`docs/tools.md` など）を変種の中の複製へ書き換え、変更後の本文が混ざらないようにする。
+
+## 実行する
+
+```sh
+S=~/.omp/agent/skills/agent-eval/scripts
+printf '%s\n' "t1 old opus 1" "t1 new opus 1" | xargs -P 4 -L 1 sh -c "python3 $S/run.py <root> \$0 \$1 \$2 \$3"
+python3 $S/report.py <root>
+```
+
+- `run.py` は `--no-session --mode json` で走らせ、利用者の AGENTS.md と RULES を外し、変種の `append.md` を system prompt へ足し、skill を変種の directory だけにし、advisor を止め、browser relay を死んだ port へ向ける。session 最初の依頼への記憶の自動想起は止めないので、どの変種にも同じだけ入る。
+- 一回の差を一般化しない。差が出た課題だけ反復を足す。
+
+## 判定する
+
+- 先に決定的な指標を読む: 隠した test、変更した file、commit、skill の読込、tool 呼出し数、費用、時間、最終応答の日本語の割合。
+- 文章や提案の質は、条件名を伏せて順序を入れ替えた pairwise を、走らせた model とは別の model に判定させる。自分で書いた変種を自分で採点しない。
+- 指示を変えても行動が変わらない（どの変種でも同じ）項目は、その指示が no-op である証拠として削除を検討する。
+
+## OMP の仕組みで効くこと
+
+- skill の description は 100 字以下ならそのまま一覧に載り、超えると smol model が 12 語ほどに縮める。境界を伝えたいなら 100 字以内で自分で書く。
+- 作った rule は `omp ttsr test --rule <file> --source text|tool '<snippet>'` で発火を確かめてから評価に入れる。
+- `RULES.md` は main と subagent の毎回の request に載り、`AGENTS.md` は main だけに載る。subagent に効かせたいことは RULES か skill に置く。
+
+評価の記録は git 管理外に残し、採った変更の理由だけを commit と設計文書へ書く。終わったら実行で作った session、server、一時 directory を片付ける。

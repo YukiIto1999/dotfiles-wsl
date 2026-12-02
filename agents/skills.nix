@@ -8,9 +8,8 @@ in
 from inputs.orca {
   orca-cli = "skills/orca-cli";
   orca-computer-use = "skills/orca-computer-use";
-  orca-emulator = "skills/orca-emulator";
+  # iOS Simulator は Windows・WSL で動かず、Linear は使っていないため orca-emulator と orca-linear は採らない
   orca-emulator-android = "skills/orca-emulator-android";
-  orca-linear = "skills/orca-linear";
   orca-per-workspace-env = "skills/orca-per-workspace-env";
   orchestration = "skills/orchestration";
 }

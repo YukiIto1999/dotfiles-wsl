@@ -231,6 +231,8 @@ in
           ".omp/agent/AGENTS.md".source = policy;
           # omp の task subagent は AGENTS.md を継承せず、RULES.md だけを読む
           ".omp/agent/RULES.md".source = link (checkoutPath "RULES.md");
+          # 出力が条件に合ったときだけ差し込む TTSR rule。directory ごと checkout へ link し、編集を rebuild なしで反映する
+          ".omp/agent/rules".source = link (checkoutPath "rules");
           ".omp/agent/agents/implementer.md".source = link (checkoutPath "subagents/implementer.md");
           ".omp/agent/mcp.json".source = mcpConfig;
           # omp は hook directory の中の symlink を読み込まない。Home Manager は file ごとに symlink を張るため、

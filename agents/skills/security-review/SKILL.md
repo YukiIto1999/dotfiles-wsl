@@ -1,6 +1,7 @@
 ---
 name: security-review
-description: Reviews a pull request, commit, branch, patch, working-tree diff, or repository for security vulnerabilities, and creates or updates an explicitly requested repository-grounded threat model. Separates system and attacker modeling, candidate discovery, instance-preserving validation, attack-path analysis, and reporting. Does not turn generic architecture work into a security audit or report a threat hypothesis as a validated vulnerability.
+description: PR、diff、repository の security review と脅威モデルの作成を段階に分けて行う手順（明示の依頼時）
+disable-model-invocation: true
 ---
 
 # Security Review
@@ -10,23 +11,13 @@ Used when a user wants to review a pull request, commit, branch diff, working-tr
 For an explicit threat-model-only request, resolve the scope and artifacts, run `references/threat-model.md`, return the model and material assumptions, and stop before finding discovery.
 For a full security review, use all applicable phases below.
 All paths in `SKILL.md` are relative to this Skill directory; paths within a reference are relative to that reference's directory.
-The review method and phase decisions below are self-contained; evidence gathering does not require every specialty Skill.
-Use the following handoffs only when their evidence job is needed and the Skill is available:
-
-| Evidence gap | Inputs passed | Returned evidence and continuation |
-|---|---|---|
-| Unknown local relationship | `repository-research`: absolute repository root, revision, boundary or flow question, known anchors | Source locators, verified relationships, and unresolved edges; use them in the current phase |
-| Public advisory or version context | `web-research`: advisory ID or public URL, package/version, exact claim to check | Primary-source text, applicability, and uncertainty; preserve seeds and validate against local code |
-| GitHub resource | `github-operations`: account context, canonical owner/repo, resource kind and number or ref, requested read | Exact identity, state, SHA, diff or comments; use the evidence without posting or changing the resource |
-| Authorized browser-interface verification | `surface-operation`: URL, test account, permitted interaction, expected invariant and public observation | Observed route, before/after state and relevant requests; no authorization to develop or run exploit payloads |
-
-If a needed Skill or public operation is unavailable, retain the evidence gap and continue only where the phase can reach a supported conclusion.
-These jobs do not change scan scope, transfer security judgment, or grant external write permissions.
+The review method and phase decisions below are self-contained.
+Public advisories and version context come from primary sources; GitHub resources are read with the account rules in `~/environment/dotfiles-wsl/docs/tools.md`; browser evidence uses a disposable browser (`app: "auto"`) against an authorized target only. None of these grant external write permissions or change scan scope.
 
 ## Operation Boundaries
 
 Keep exact file, symbol, diff, and history inspection as direct Read, Grep, Glob, LSP, and bounded Git operations.
-Use the declared MCP tools for remote or container-backed evidence, and the execution route the responsible Skill selects for browser evidence; resolve the actual exposed name and current schema through that Skill.
+Use the declared MCP tools for remote or container-backed evidence; resolve the actual exposed name and current schema before calling.
 For defensive candidate discovery, use `semgrep scan` with a repository-owned or explicitly selected local `--config` and paths within scope. Use `zizmor --offline` for GitHub Actions workflows and local actions; use `actionlint` only for syntax and expressions. For secret scanning, use `betterleaks git --staged --validation=false --redact .` for a staged diff, or scope `betterleaks dir --validation=false --redact <path>` to agreed files. Do not send secrets to a provider, verify credential validity online, or include raw findings containing credentials in an artifact. Match the tool exit and findings to the pinned CLI; a clean report is not coverage of paths or rules the tool did not scan.
 Do not inspect or control provider processes, Docker containers, databases, or private backend endpoints to recover a missing tool.
 Runtime reproduction and setup repair must stay within the caller's approved target, commands, resources, and side effects.

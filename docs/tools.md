@@ -1,23 +1,41 @@
 # 道具の使い方
 
-この環境が用意する道具のうち、使い方に条件があるものを書く。何が入っているかは `toolchain/module.nix`（CLI）、`agents/mcp/module.nix`（MCP server）、`agents/skills.nix`（upstream の skill）を読む。
+この環境が用意する道具のうち、使い方に条件があるものを書く。agent は `agents/RULES.md` の案内でこの文書の該当節を読む。何が入っているかは `toolchain/module.nix`（CLI）、`agents/mcp/module.nix`（MCP server）、`agents/skills.nix`（upstream の skill）を読む。
 
 ## Browser
 
-- 画面の確認と操作は OMP の標準 browser（Eval の `browser`）を使う。利用者の Chrome を使わない操作では `app: "auto"` か `app: "chromium"` を渡す。
-- 標準 browser の managed Chromium は Nix の Chromium である。omp の wrapper が `PUPPETEER_EXECUTABLE_PATH` で渡す。OMP は project の directory ごとに一つ起動し、tab は session と subagent で分け合う。
-- performance、Lighthouse、memory の診断には Chrome DevTools MCP を使う（`browser-performance`、`heap-analysis`）。
+- 画面の確認と操作は OMP の標準 browser（Eval の `browser`）を使う。browser relay が有効なので、`app` を指定しない `browser.open` は利用者自身の Chrome（利用者の login と tab）を操作する。local の画面確認や調査は `app: "auto"` を渡して使い捨ての browser で行い、利用者の login が要る操作だけ利用者の Chrome を使う。`agents/rules/browser-relay.md` が、`app` の無い `browser.open` を一度止めて確かめさせる。
+- 標準 browser の managed Chromium は Nix の Chromium である。omp の wrapper が `PUPPETEER_EXECUTABLE_PATH` で渡す。OMP は project の directory ごとに一つ起動し、tab は session と subagent で分け合う。自分が開いた tab は作業の終わりに閉じる。
+- performance trace、Lighthouse、accessibility の診断は Chrome DevTools MCP（skill は `debug-optimize-lcp`、`a11y-debugging`）、JavaScript の heap snapshot の保持原因は memlab MCP（`mcp__memlab_*`）で調べる。大きな snapshot は `memlab_snapshot_header` で大きさを見てから読み込む。
 - Playwright MCP は置かない。OMP は標準 browser がある session で、名前や command が Playwright の MCP server を読み込まない。公式の解除方法は標準 browser を無効にすることだけで、両方は同時に使えない。Playwright の API で書く回帰 test は project の Playwright Test に置く。
-- omp の package の `bin/omp` は、本体の library のために `LD_LIBRARY_PATH` を設定し、子 process もそれを継いだ。別の glibc で build された library を読み込んだ Chromium や qemu は、`GLIBC_2.xx not found` で起動できなかった。`omp` の wrapper は package の本体を直接起動するので、新しい session の command には渡らない。代わりに、OMP の音声出力（`say`）と Wayland の画面取得は使えない。この変更より前に起動した session と、それが始めた共有 daemon は値を持ったままなので、標準 browser と Chrome DevTools MCP は Chromium を起動する wrapper でも外している。古い session の bash で同じ error が出たら、`env -u LD_LIBRARY_PATH` を付けて起動する。
+- omp の package の `bin/omp` は、本体の library のために `LD_LIBRARY_PATH` を設定し、子 process もそれを継いだ。別の glibc で build された library を読み込んだ Chromium や qemu は、`GLIBC_2.xx not found` で起動できなかった。`omp` の wrapper は package の本体を直接起動するので、新しい session の command には渡らない。代わりに、OMP の音声出力（`say`）と Wayland の画面取得は使えない。古い session の bash で同じ error が出たら、`env -u LD_LIBRARY_PATH` を付けて起動する。
 
-## Windows の独立した操作画面（Anode）
+## Windows の画面
 
-通常の Web 操作は、端末の入力を奪わない上の経路を使う。Windows アプリの実画面が必要で、利用者の入力と分けたい場合は [Anode](https://github.com/skulitom/Anode/tree/v0.11.4) の Windows 子 session を使う。同じ利用者の file と network を共有するので、security sandbox にはしない。
-利用者が指定した、自分の desktop で開いている既存の window は別の seat で開き直せない。Orca の `orca computer`（`orca-computer-use`）で背景から扱う。keyboard 入力や実 pointer を要する操作は foreground を必要とするため、利用者の同意を得てから行う。
+Web の確認は上の Browser で行い、Windows の app の実画面が要るときだけ次を使う。
 
+| 対象 | 経路 |
+|---|---|
+| 利用者の入力と分けて動かす Windows の app | [Anode](https://github.com/skulitom/Anode/tree/v0.11.4) の Windows 子 session（seat）を WSL の `anode` CLI で操作する |
+| 利用者の desktop で開いている既存の window | Orca の `orca computer`（skill `orca-computer-use`）で背景から操作する |
+
+- seat は利用者と同じ Windows user の別の desktop で、file、account、network は共有する。security sandbox ではない。
+- seat は複数の agent が共有する。`ANODE_AGENT_ID` を置いて `anode lease acquire` で lease を取り、返った token は `ANODE_LEASE_TOKEN` として環境変数だけで渡す（引数や log に書かない）。他の agent の lease は奪わずに待つ。終わったら自分が起動した app だけを閉じ、`anode lease release` で返す。`anode kill` は seat の全 app を閉じるので、自分専用と確かめた seat 以外で使わない。
+- subcommand と出力の形は、導入済みの版の `anode guide --json` と `--help` に従う。`anode capabilities` で画面取得と入力が使えることを確かめてから操作する。screenshot の保存先は Windows 側の process が解釈するので、Windows から書ける path を渡し、WSL 側から開けることを確かめる。
 - 導入: `nix build --no-link --print-out-paths .#anode-windows` で固定した公式配布物を取得する。`share/anode/` の archive、checksum、上流 installer を Windows の一時 directory へ copy し、`install.ps1 -PackagePath <zip> -ChecksumPath <SHA256SUMS> -Client None -NoPath` で利用者の `LocalAppData` に入れる。installer は WSL の UNC path から zip を展開できない。rebuild は Windows への書込み、RDP の変更、seat の起動を行わない。
-- `anode doctor --json` が ready なら `setup` を省く。`setup` は RDP と Windows 子 session を有効にし、既存の接続を切り得るので、影響を示して承認を得てから行う。
-- `anode start --hidden --no-background-rendering` で seat を始め、WSL の `anode` CLI で操作する。複数 session で使う場合は seat の lease で順番を決める。WSL からの MCP 初期化は成功を確認できていないため、MCP server としては登録していない。
+- `anode doctor --json` が ready なら `setup` を省く。`setup` は RDP と Windows 子 session を有効にし、既存の接続を切り得るので、影響を示して承認を得てから行う。seat は `anode start --hidden --no-background-rendering` で始める。WSL からの MCP 初期化は成功を確認できていないため、MCP server としては登録していない。
+- 既存の window は別の seat で開き直せない。`orca computer` は利用者の画面、keyboard focus、pointer を取らない背景の操作だけを使い、foreground が要る操作は理由を示して利用者の同意を得てから行う。Orca が起動していないときに Orca を起動しない。
+
+## GitHub
+
+- GitHub の account は三つあり、それぞれ MCP server `github-account-<n>`（tool は `mcp__github_account_<n>_*`）として読み書きできる。どの account がどの login かは `get_me` で確かめ、利用者の呼び方（「職場」「個人」など）と login の対応が分からなければ利用者に聞く。
+- `gh` は既定で primary の account を使う。別の account で実行するときは、subshell で `GH_TOKEN`、`GITHUB_TOKEN`、`GH_HOST` を外し、`GH_TOKEN="$(gh auth token --hostname github.com --user <login>)"` をその subshell の command にだけ渡す。`gh auth login` と `gh auth switch` は使わない。
+- HTTPS の Git は owner ごとに設定した account の credential を使う（[secrets](secrets.md#github-account)）。
+- merge、branch や resource の削除は直前に確認する。push 前に履歴を整える force push は確認しなくてよい。
+
+## Context.dev
+
+`context-dev-scrape <公開 HTTPS URL>` は、Context.dev の API で JavaScript 描画後の本文を取得する。通常の URL 取得で本文が空や画面の殻になったとき、または利用者が Context.dev を指定したときに使う。利用回数に枠があるので、同じ URL は一度だけ送る。非公開、認証付き、内部の URL は送らない（command も private な host を拒否する）。
 
 ## CI と秘密情報の検査
 
@@ -26,7 +44,7 @@
 
 ## Linux の process と Nix の診断
 
-syscall は `strace`、CPU の内訳は `perf`、停止位置と thread は `gdb` で見る。対象にできる process と採取の許可は `runtime-observation` skill の「採取の範囲を守る」に従う。`hyperfine` は CLI や build の所要時間を反復して比べる道具で、関数や syscall ごとの観測とは分ける。kernel の制限で計測できないときは、共通の sysctl を下げずに不足を報告する。
+syscall は `strace`、CPU の内訳は `perf`、停止位置と thread は `gdb` で見る。対象は自分が起動した process と利用者に指定された process に限る。`hyperfine` は CLI や build の所要時間を反復して比べる道具で、関数や syscall ごとの観測とは分ける。kernel の制限で計測できないときは、共通の sysctl を下げずに不足を報告する。
 
 | 調べたいこと | 入口 |
 |---|---|
@@ -53,7 +71,7 @@ syscall は `strace`、CPU の内訳は `perf`、停止位置と thread は `gdb
 
 - 最初の四つは相対 path を exit 2 で拒否し、呼出しごとに `${TMPDIR:-/tmp}/explainer-runtime.XXXXXX` を作業 directory にする。report は出力に示された path から取り出す。
 - `verify-doc.mjs` は文書の祖先にある `package.json` を依存の root にする。文書は project の package の外の専用 directory に置く。
-- `verify-doc.mjs` は subprocess の exit を捨てて出力だけを照合するため、`VERIFIED` だけを実行の成功の証明にしない。command ごとの exit と出力は `article-reproduction` で照合する。
+- `verify-doc.mjs` は subprocess の exit を捨てて出力だけを照合するため、`VERIFIED` だけを実行の成功の証明にしない。手順を含む文書では、command ごとの exit と出力を自分で実行して確かめる。
 - D2、TALA、ELK、TLC、Apalache などの backend はこの package に含まれない。
 
 ## 形式検証

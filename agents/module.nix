@@ -121,14 +121,6 @@ let
     '';
   };
 
-  brief = pkgs.writeShellApplication {
-    name = "dotfiles-agent-brief";
-    runtimeInputs = [ pkgs.git ];
-    text = ''
-      exec ${lib.getExe pkgs.python3} ${./brief/work-brief.py} "$@"
-    '';
-  };
-
   dailyTimer = description: {
     Unit.Description = description;
     Timer = {
@@ -219,10 +211,7 @@ in
           ) upstreamSkills;
       in
       {
-        home.packages = [
-          brief
-          standardSync
-        ];
+        home.packages = [ standardSync ];
         # client の native installer や古い供給の残りが ~/.local/bin に同名の command を置くため、
         # wrapper はそれより前の専用 directory から引く（2026-11-26 の切替で ~/.local/bin/omp が旧版の 18.10.4 を起動した）
         home.sessionPath = lib.mkBefore [ "$HOME/${wrapperDirectory}" ];

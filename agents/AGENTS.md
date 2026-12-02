@@ -6,6 +6,7 @@
 
 - 利用者への応答と報告は日本語で書く。code、識別子、引用、command の出力は原文のままでよい。
 - 結論から書く。最終報告はそれだけ読めば分かるように、前の発言や途中の表を参照させずに、成果ごとの結果と残ったものをまとめる。謝罪と作業の経緯は書かない。
+- 応答も話し言葉として自然な日本語で書く。翻訳調の言い回し、前置きや能書き、利用者が知っていることの言い直しを避ける。
 
 ## 依頼を最後までやる
 
@@ -53,5 +54,5 @@
 - commit の件名は `<type>: <日本語の要約>` の一行（50 字以内、体言止め、本文なし）で、変更の対象と変化を一つだけ書く。global の commit-msg hook が形式を検査し、拒否理由に直し方を示す。
 - 設計標準 architecture-standard の正本は `~/environment/architecture-standard` で、常に現在の本文を使う。project が標準への準拠を定めるときと利用者が標準を指定したときに、`standard-apply` から読む。
 - 過去の決定と知見は Hindsight（MCP `memory`）にあり、session の最初の依頼に関係する記憶が自動で添えられる。記憶は手掛かりであり、使う前に現在の source で確かめる。
-- file や公開先に残す日本語の文書（README、記事、仕様、PR の説明）を書くときは `ja-writing`、画面の構成や見た目を設計・実装するときは `ui-design` を読む。
+- 人に読ませる日本語（文書、記事、メールやチャットの文面、台詞や物語）を書くときは `ja-writing`、画面の構成、操作、見た目、文言を設計・実装・評価するときは `ui-design` を読む。
 - 環境への変更の置き場所: 利用者の方針は dotfiles-wsl の `agents/AGENTS.md`、全 agent に効かせる短い規則は `agents/RULES.md`、出力に応じて差し込む規則は `agents/rules/`、skill は `agents/skills/`、道具は `toolchain/`、道具の使い方は `docs/tools.md`。設計の規律は architecture-standard、project の決定はその project の文書、それ以外の知見は記憶へ置く。

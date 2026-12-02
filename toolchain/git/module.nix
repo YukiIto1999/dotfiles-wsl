@@ -101,8 +101,9 @@ in
           pull.rebase = false;
           core.excludesFile = "~/.config/git/ignore";
           # 全 repository の hook をここの dispatcher が受け、信頼した repository の `.githooks/` へつなぐ。
-          # repository が hooksPath を上書きすると、dotfiles の検査ごと外れる
-          core.hooksPath = "~/.config/git/hooks";
+          # repository が hooksPath を上書きすると、dotfiles の検査ごと外れる。
+          # OMP の commit helper は `~` を展開せず hook を飛ばしたため、絶対 path で書く（2026-12-02 の実測）
+          core.hooksPath = "${dotfiles.workstation.homeDir}/.config/git/hooks";
           merge.conflictstyle = "diff3";
           include.path = "${dotfiles.workstation.homeDir}/${dotfiles.toolchain.git.identity.destinations.default}";
           # git は URL に一致した section の helper を file の順に積み、空の値でそれまでを捨てる。

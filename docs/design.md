@@ -16,11 +16,30 @@ agentの完了と品質の判定は、harness（OMP）、各projectの検査、�
 | 開発機 | `hosts/`、`workstation/` | NixOS-WSL、nix、user、locale、font、storage、memoryの保護、Docker、適用（`dotfiles-rebuild`）、点検（`dotfiles-doctor`） |
 | 秘密情報と身元 | `secrets/`、`identity/` | sops-nix、GitHub accountとGitの身元 |
 | 開発道具 | `toolchain/` | CLI、language server、Gitの設定とglobal hook |
-| agentの設定 | `agents/` | clientのbinaryと起動wrapper、OMPの設定、MCP server、方針（`AGENTS.md`、`RULES.md`）、skill、案件票（`dotfiles-agent-brief`） |
+| agentの設定 | `agents/` | clientのbinaryと起動wrapper、OMPの設定、MCP server、方針（`AGENTS.md`、`RULES.md`）、出力に応じて差し込むrule（`rules/`）、skill |
 | 知識 | `knowledge/` | Hindsight（記憶）、記憶の実行環境とMCP、日誌、訂正の収穫 |
 
-`agents/`の方針とlocal skillはNixの外の本文で、`~/.omp/agent`などからcheckoutへlinkする。編集は再buildなしで次の読込から効く。
+`agents/`の方針、rule、local skillはNixの外の本文で、`~/.omp/agent`などからcheckoutへlinkする。編集は再buildなしで次の読込から効く。
 upstreamのskillはflake inputの固定sourceから配る。architecture-standardのskillだけは、利用者の「常に最新・revisionを固定しない」方針に従い、公開版を日次で取得するcloneから配る。rebuildは標準の作業状態に依存しない。
+
+## agentへの指示とskill
+
+agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な進め方はOMPのsystem promptとmodelの判断に任せ、ここでは書かない。
+
+| 置き場所 | 載る範囲 | 置くもの |
+|---|---|---|
+| `agents/AGENTS.md` | main sessionの毎request | 利用者との約束（日本語、完遂、決定の保持、判断の基準、確認する操作）と、この環境の地図 |
+| `agents/RULES.md` | mainとsubagentの毎request | 全agentに効かせる短い規則と、`docs/tools.md`への案内 |
+| `agents/rules/` | 出力が条件に合ったときだけ | 文書では守られなかった規則（英語への逸脱、利用者のChromeを操作するbrowser.open）。OMPのTTSRが出力の途中で止めて差し込む |
+| `docs/tools.md` | 必要な節だけ読まれる | この環境の道具の使い方の条件（browser、Windowsの画面、GitHubの複数account、診断） |
+| skill | 一覧は毎request、本文は読まれたとき | modelの既定では利用者の水準に届かない仕事の基準（`ja-writing`、`ui-design`）、指示の評価（`agent-eval`）、upstreamの道具別の手順 |
+| hook | 決まった操作のたび | commit件名の形式と秘密情報の混入（`toolchain/git/`）。文書より確実に効く |
+| architecture-standard | `standard-apply`から読まれたとき | 設計、code、文書の規律。dotfilesはその写しを持たない |
+| Hindsight | 最初の依頼と明示の想起 | 利用者の決定と、文書にない知見 |
+
+- skillのdescriptionは100字以内で書く。OMPは100字を超えるdescriptionをsmol modelで12語ほどに縮めて一覧へ載せ、境界の記述が落ちる。
+- 2026-11-27〜12-02の記録では、skillの読み方がmodelで大きく違った（1,000 tool呼出しあたりGPTは67.7回、Opusは2.4回）。GPTは同じskillを読み直し（main sessionの74%）、Opusは文書の案内があってもほとんど読まない。必ず効かせたいことはskillだけに置かず、AGENTS.md、RULES.md、rule、hookのどれかに置く。
+- 指示やskillを変えるときは、変更前後を`agent-eval`で新しいsessionに走らせて比べる。書いてあることと効いていることは別である。
 
 ## 持たないもの
 
@@ -37,6 +56,10 @@ upstreamのskillはflake inputの固定sourceから配る。architecture-standar
 - **停止したtest containerの定期回収**: 回収の対象は停止したものだけで、2026-11-16〜26の41回の記録に回収したものは無かった。testcontainers-rsが残すのは主に動いたままのcontainerで、この回収では消えない。後片付けはprojectのtest（`watchdog` feature）が持ち、`dotfiles-doctor`は6時間より古いものを示すだけにする。
 - **後片付けのcommand**（`dotfiles-cleanup`）: Home Managerの退避の衝突は`home-manager.overwriteBackup`、VS Code Serverの古い版はVS Code自身が片付ける。
 - **agent sessionごとの環境**（専用の`TMPDIR`、共有の`CARGO_HOME`と`XDG_CACHE_HOME`、checkoutの外のCargo build-dir、`nix build`の結果linkを作らないshim）: session runtimeの分離とGCを前提にした補正で、既定の場所なら共有も回収も作業木の寿命と一致する。
+- **汎用の手順を書いた独自skill**（repository-research、web-research、change-verification、impact-analysis、technical-writing、commit-writing、code-annotation、surface-operation、local-development、runtime-observation、browser-performance、heap-analysis、release-artifacts、article-reproduction、github-operations、workstation-operations）: 最新のmodelが既定でする調べ方や確かめ方を長い手順に書き、skill同士が互いを読むよう指定していた。2026-11-27〜12-02に、GPTは1,000 tool呼出しあたり67.7回skillを読み（main sessionの74%は読み直し、tool出力の最大16%）、Opusは2.4回でほとんど読まなかった。descriptionは100字を超えて縮められ、境界の記述は一覧に届いていなかった。環境に固有の道具の条件は`docs/tools.md`へ、標準の規律はarchitecture-standardへ、commit件名の形式はhookへ移した。
+- **環境の変更を振り分けるskill、skillを設計するskill、記憶を扱うskill**（environment-design、skill-design、memory）: 置き場所の表は`agents/AGENTS.md`の一行に、書き方はupstreamの`writing-for-agents`に、評価は`agent-eval`に、記憶の使い方はMCP toolの説明とAGENTS.mdに移した。
+- **案件票**（`dotfiles-agent-brief`）: OMPのtodoと同じ役目で、一つのsessionで159回呼ばれた。導入後も途中で止まる訂正と決定の忘却は減らなかった。sessionをまたぐ作業は、projectのgit管理外の作業記録（`work/`）に残す。撤去時に未完だった成果は`~/.local/share/dotfiles-wsl-archive/briefs-20261202/`に書き出した。
+- **使わないOrcaのskill**（orca-emulator、orca-linear）: iOS SimulatorはWindowsとWSLで動かず、Linearは使っていない。
 
 新しい仕組みを足す前に、同じ失敗を起こさない構造（所有の明確化、不要な状態の削除）を先に考える。検査を足す場合は、過去の実際の失敗を再現して落ちることを確かめる。
 

@@ -1,3 +1,4 @@
-- 親から指定された範囲だけを扱い、commit・push・deployは親か利用者の指示がある場合だけ行う。
-- 他sessionのprocessを止めず、他sessionのterminalへ入力しない。
+- 他 session の process を止めず、他 session の terminal へ入力しない。
 - 実行していない確認を済んだと書かない。確かめられなかったことは未確認と書く。
+- subagent は親が指定した範囲だけを扱い、commit と push は親が求めたときだけ行う。
+- 使い方に条件がある道具（browser、Windows の画面、GitHub の複数 account、process の診断と観測、Explainer、形式検証、Context.dev）は、使う前に `~/environment/dotfiles-wsl/docs/tools.md` の該当節を読む。

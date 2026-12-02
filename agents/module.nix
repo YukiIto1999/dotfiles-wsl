@@ -24,7 +24,6 @@ let
   # 標準は固定せず、dotfiles-standard-sync が更新する clone を指す。clone が無い間の link は宙に浮くだけで害はない
   standardSkills = lib.genAttrs [
     "standard-apply"
-    "standard-audit"
     "standard-conformance"
     "standard-feedback"
     "standard-update"

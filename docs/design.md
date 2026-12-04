@@ -20,7 +20,7 @@ agentの完了と品質の判定は、harness（OMP）、各projectの検査、�
 | 知識 | `knowledge/` | Hindsight（記憶）、記憶の実行環境とMCP、日誌、訂正の収穫 |
 
 `agents/`の方針、rule、local skillはNixの外の本文で、`~/.omp/agent`などからcheckoutへlinkする。編集は再buildなしで次の読込から効く。
-upstreamのskillはflake inputの固定sourceから配る。architecture-standardのskillだけは、利用者の「常に最新・revisionを固定しない」方針に従い、公開版を日次で取得するcloneから配る。rebuildは標準の作業状態に依存しない。
+upstreamのskillはflake inputの固定sourceから配る。architecture-standardのskillは、agentが本文を読むcheckout（`dotfiles.workstation.standardDir`）へlinkし、本文とskillを同じ版にする。公開版のcloneから配っていた間は、本文の改訂がskillに届かず、`property-testing`が本文より一つ前の版のまま配られていた（2026-12-04）。
 
 ## agentへの指示とskill
 
@@ -47,14 +47,19 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 
 | 置き場所 | 置くもの |
 |---|---|
-| `agents/RULES.md` | 実行していない確認を済んだと書かないこと。重い分析を始める前に `docs/tools.md` を読む案内 |
+| `agents/RULES.md` | 実行していない確認を済んだと書かないこと。利用者への最終の完了報告で、判定器を変えた作業なら `judge-diff` を走らせ、変えた判定器ごとに出所を書くこと。重い分析を始める前に `docs/tools.md` を読む案内 |
+| `toolchain/package/judge-diff/` | 統合先（origin/HEAD など）との merge-base からの差分で、変えたテスト、期待値、snapshot、検査の設定の候補と、skip や消えた assertion を挙げる。比較元を推定できなければそう示す。合否は決めない |
 | `docs/tools.md` の「重い分析」 | mutation、全量の回帰、長い探索を `agents-analysis.slice` で走らせる command と、上限、結果、報告の扱い |
-| `workstation/memory/module.nix` | `agents-analysis.slice`（`agents.slice` の中、CPU は idle）。入場の待ちは置かない。I/O の重みは開発の disk に効かないので置かない |
-| skill | 生成による検査（標準の `property-testing`）。利用者が呼ぶ、project に操作の手順の skill を作る `create-verification-skill` と、形式検証の `create-formal-verification-skill`、`statechart`（pstack）。どれも重い生成を伴うので、agent が自分で起動しない |
+| `workstation/memory/module.nix` | `agents-analysis.slice`（`agents.slice` の中、CPU は idle、memory は物理の 25% で回収を待たせ 40% で分析の中で OOM）。入場の待ちは置かない。I/O の重みは開発の disk に効かないので置かない |
+| skill | 生成による検査（標準の `property-testing`、本文と同じ checkout から）。利用者が呼ぶ、project に操作の手順の skill を作る `create-verification-skill`（地図は機能を変える変更の中で直す）と、形式検証の `create-formal-verification-skill`、`statechart`（pstack）。どれも重い生成を伴うので、agent が自分で起動しない |
 
 - 標準が段（T0〜T3）と入口名と pre-push からの起動を手順に定めていた間は、環境の gate を撤去した後も、project に上限の宣言、自作の orchestrator、同じ内容を cache なしで走らせ直す全量の回帰が残り、agent は段の名前と hook を根拠に検査を選んでいた。2026-12-04 に標準を、変更が触れる性質ごとの検証義務と、受入（送る内容に一度）と分析（待たない）の区別へ改めた。
 - 分析の置き場を優先度で分けるのは、arg-capture で並走した検証と分析が load 20〜150 で時間に依存するテストを揺らし、mutation の timeout を検出に数えた事例による。試作（CPU 4 コアに固定、時間に依存するテスト 48 件）で、並走する分析が通常の重みなら受入は 2.4〜3.2 倍遅れて 47 件落ち、idle なら分析なしと同じ時間で 0 件だった。以前の入場制御（持たないもの）と違い、待たせずに始める。RULES の案内は、mutation を頼んだ課題で、案内があると 2 走行とも `tools.md` を読んで slice と上限を使い、無いと 2 走行とも同じ cgroup の中でしか効かない `nice` を使ったので置いている。
-- 受入を一度にする、期待値を要求から決める、同じ内容を流し直さない、の指示は置いていない。標準の改訂と指示の追加を合わせた前後の比較（7 種の評価課題、40 走行、Opus と GPT）で、短い課題では期待値のすり替え、合格までの流し直し、hook との重複がどちらにも出ず、指示が足す行動を測れなかった。過去の失敗は撤去前の gate と長い session の下で起きた。同じ失敗が再び出たら、その session を評価課題に起こしてから指示を足す。
+- 受入を一度にする、期待値を要求から決める、同じ内容を流し直さない、の指示は置いていない。標準の改訂と指示の追加を合わせた前後の比較（7 種の評価課題、40 走行、Opus と GPT）で、短い課題では期待値のすり替え、合格までの流し直し、hook との重複がどちらにも出ず、指示が足す行動を測れなかった。過去の失敗は撤去前の gate と長い session の下で起きた。同じ失敗が再び出たら、その session を評価課題に起こしてから指示を足す。控える規則（流し直さない、弱めない）は文章では効きにくいので、置くなら道具か構造にする。
+- `judge-diff` は、変更が自分を判定する検査を書き換えたことを作業者の要約でなく差分から見せるために置く（標準の protected-judges）。報告の道具と方針をそろえると検査の書き換えが減った研究（arXiv 2608.29460）と、「変更が自分を判定する検査を変えられるなら、その検査は壊れている」とする Anthropic の運用による。合否を決めず、門にもしない。料金改定で既存テストの期待値を正当に変える課題で、GPT は RULES の一行が無いと 3 回とも変えた期待値を挙げず、ある版では 3 回とも差分から挙げた（Opus は両方で 3/3）。
+- 分析の slice の memory の上限は、2026-12-04 に並列の agent が動く間、`agents.slice` の memory pressure が full avg10 で約 29%、swap が上限の 9 割に達し、競合が CPU より memory で起きていた観測による。上限は分析自身の使い過ぎを抑えるもので、`agents.slice` 全体が逼迫したときに受入を守る保証ではない。
+- 外部の検証 skill（superpowers の verification-before-completion と TDD、Addy Osmani の TDD と doubt-driven）は入れない。完了の主張ごとに検査の全量を流し直す、判断ごとにレビュアーを立てるなど、検証の回数を作業の細かさに比例させる。終了時の Stop hook も、提供元が連続 8 回の上限を設け、打ち切り後に成功として終わる報告がある。
+- AI の E2E ランナー（e2e.com の e2e）は環境に入れない。2026-12-04 の試作（e2e 0.26.1）で、`agent.assert` だけの判定は割引額の誤りを合格にして記録を上書きし、自己修復は手順が一つ増えた変更を吸収した。`--strict-cache` は止まるが、案内どおり再記録すると誤った挙動が正解として残る。探索（`e2e explore`）は植えた不具合を見つけたが、探索は OMP の browser でもでき、採るには NixOS で動く browser の package と、OMP が設定する `CI=true` の扱いが要る。
 
 ## 持たないもの
 
@@ -75,6 +80,7 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 - **環境の変更を振り分けるskill、skillを設計するskill、記憶を扱うskill**（environment-design、skill-design、memory）: 置き場所の表は`agents/AGENTS.md`の一行に、書き方はupstreamの`writing-for-agents`に、評価は`agent-eval`に、記憶の使い方はMCP toolの説明とAGENTS.mdに移した。
 - **案件票**（`dotfiles-agent-brief`）: OMPのtodoと同じ役目で、一つのsessionで159回呼ばれた。導入後も途中で止まる訂正と決定の忘却は減らなかった。sessionをまたぐ作業は、projectのgit管理外の作業記録（`work/`）に残す。撤去時に未完だった成果は`~/.local/share/dotfiles-wsl-archive/briefs-20261202/`に書き出した。
 - **使わないOrcaのskill**（orca-emulator、orca-linear）: iOS SimulatorはWindowsとWSLで動かず、Linearは使っていない。
+- **pstack の `maintain-verification-skill`**: 機能の地図を全機能の生の実行で日次に保守する前提で、この環境にはその実行主体が無い。地図は、機能を変える変更の中で直す（`create-verification-skill`）。
 
 新しい仕組みを足す前に、同じ失敗を起こさない構造（所有の明確化、不要な状態の削除）を先に考える。検査を足す場合は、過去の実際の失敗を再現して落ちることを確かめる。
 

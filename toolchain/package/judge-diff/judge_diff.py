@@ -19,10 +19,12 @@ BASE を省くと、origin/HEAD、origin/main、origin/master、upstream の順�
 
 判定器は、比較元の版の .gitattributes で `judge` の属性を持つ path と、テスト、snapshot、検査の規則や設定の path の型で決める。
 比較元で `-judge` と宣言した path は型に当たっても判定器にしない。同じ変更で宣言を外しても、比較元の宣言で判定する。
+製品の file の中で消えた assertion（Rust の #[cfg(test)] など）も別に挙げる。
 
---rejudge DIR: DIR に git worktree を作り、候補（HEAD と未 commit の変更と未追跡の file）を置いたうえで、
-比較元に既にあった判定器のうち変えたものと消したものを比較元の版に戻す。そこで project の検査を走らせると、
-落ちた項目が「期待値を変えた箇所」になる。終わったら `git worktree remove --force DIR` で消す。
+--rejudge DIR: repository の外の新しい DIR に git worktree を作り、候補（HEAD と未 commit の変更と未追跡の file）を置いたうえで、
+比較元に既にあったテスト、snapshot、宣言した判定器のうち変えたものと消したものを比較元の内容に戻す（改名は新しい path に旧い内容を書く）。
+そこで project の検査を走らせると、落ちた項目が「期待値を変えた箇所」になる。旧い判定器の合格は求めない。
+検査の設定の候補と製品の file の中のテストは戻さないので、差分で確かめる。終わったら `git worktree remove --force DIR` で消す。
 """
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -42,7 +44,7 @@ CONFIG_PATH = re.compile(
     r"|(^|/)\.?oxlintrc[^/]*$|(^|/)oxlint[^/]*\.json$|(^|/)biome\.jsonc?$|(^|/)knip\.jsonc?$"
     r"|(^|/)\.?clippy\.toml$|(^|/)deny\.toml$|(^|/)\.editorconfig$|\.globalconfig$|\.ruleset$|(^|/)BannedSymbols\.txt$"
     r"|(^|/)tsconfig[^/]*\.json$|(^|/)(nx|project)\.json$"
-    r"|baseline[^/]*\.(json|ya?ml|txt|toml)$|known-violations[^/]*\.json$|(^|/)allowlist[^/]*$"
+    r"|baseline[^/]*\.(json|ya?ml|txt|toml)$|known-violations[^/]*\.json$"
 )
 ASSERTION = re.compile(
     r"\bexpect\s*\(|\bassert\w*\s*[!(]|^\s*assert\s|\bAssert\.|\.should\b|\bto(Be|Equal|Match|Have|Contain|Throw)\w*\s*\("
@@ -55,10 +57,12 @@ WEAKENING = re.compile(
     r"|--baseline-mode[= ]full|--suppress-all"
 )
 SUPPRESSION = re.compile(
-    r"eslint-disable|oxlint-disable|biome-ignore|deno-lint-ignore|@ts-ignore|@ts-expect-error|@ts-nocheck"
-    r"|#!?\[allow\(|#\[cfg_attr\([^)]*allow\(|#\[mutants::skip\]|#pragma\s+warning\s+disable|SuppressMessage|ExcludeFromCodeCoverage"
-    r"|\bNOLINT|#\s*noqa\b|#\s*type:\s*ignore|pragma:\s*no cover|istanbul ignore|\bc8 ignore|\bv8 ignore|Stryker disable"
+    r"(//|/\*|#|--|<!--|\{/\*)\s*(eslint-disable|oxlint-disable|biome-ignore|deno-lint-ignore|@ts-ignore|@ts-expect-error|@ts-nocheck"
+    r"|NOLINT|noqa\b|type:\s*ignore|pragma:\s*no cover|istanbul ignore|c8 ignore|v8 ignore|Stryker disable)"
+    r"|^\s*#!?\[(allow|expect)\(|^\s*#!?\[cfg_attr\(.*\b(allow|expect)\(|#\[mutants::skip\]|^\s*#pragma\s+warning\s+disable"
+    r"|\[(assembly:\s*)?(SuppressMessage|ExcludeFromCodeCoverage)\b"
 )
+RESTORABLE = {"テスト", "snapshot", "宣言した判定器"}
 STATES = {"A": "追加", "D": "削除", "?": "未追跡", "R": "改名", "C": "複製"}
 
 
@@ -142,9 +146,12 @@ def classify(changes, base):
     at_head = judge_attrs(paths, None)
 
     def kind(path):
-        if at_base.get(path) == "set" or at_head.get(path) == "set":
+        declared = at_base.get(path)
+        if declared not in ("set", "unset"):
+            declared = at_head.get(path) if at_head.get(path) == "set" else None
+        if declared == "set":
             return "宣言した判定器"
-        if at_base.get(path) == "unset":
+        if declared == "unset":
             return None
         return heuristic_kind(path)
 
@@ -184,24 +191,54 @@ def file_lines(path):
     return [(n, text) for n, text in enumerate(data.decode("utf-8", "replace").splitlines(), 1)]
 
 
+def local_override():
+    """$GIT_DIR/info/attributes は版管理の宣言より強いので、judge を書いていれば警告に使う。"""
+    path = git("rev-parse", "--git-path", "info/attributes").stdout.strip()
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return path if re.search(r"\bjudge\b", f.read()) else None
+    except OSError:
+        return None
+
+
 def rejudge(directory, base, judged):
-    """候補を置いた worktree を作り、比較元に既にあった判定器の変更と削除を比較元の版に戻す。戻した path を返す。"""
-    restore = sorted({old or new for status, old, new, label in judged if label and status in "MDRT"})
-    if not restore:
-        return []
+    """候補を置いた worktree を作り、比較元に既にあった判定器の変更と削除を比較元の内容に戻す。
+
+    戻すのはテスト、snapshot、宣言した判定器だけ。改名は新しい path に比較元の内容を書く。(戻した path, 戻さなかった path) を返す。
+    """
+    targets = [(status, old, new) for status, old, new, label in judged if label in RESTORABLE and status in "MDRT"]
+    skipped = sorted(new for status, old, new, label in judged if label and label not in RESTORABLE and status in "MDRT")
+    if not targets:
+        return [], skipped
+    top = os.getcwd()
+    if os.path.commonpath([top, directory]) == top:
+        raise GitError(f"{directory} は repository の中にある。repository の外の新しい path を渡す")
     if os.path.exists(directory):
         raise GitError(f"{directory} が既にある。新しい path を渡す")
-    git("worktree", "add", "--detach", directory, "HEAD")
+    untracked = [p for p in git("ls-files", "-z", "--others", "--exclude-standard").stdout.split("\0") if p]
     patch = subprocess.run(["git", "diff", "--binary", "HEAD"], capture_output=True, check=True).stdout
-    if patch:
-        subprocess.run(["git", "-C", directory, "apply", "--whitespace=nowarn"], input=patch, check=True)
-    for path in git("ls-files", "-z", "--others", "--exclude-standard").stdout.split("\0"):
-        if path:
+    git("worktree", "add", "--detach", directory, "HEAD")
+    try:
+        if patch:
+            subprocess.run(["git", "-C", directory, "apply", "--whitespace=nowarn"], input=patch, check=True)
+        for path in untracked:
             target = os.path.join(directory, path)
             os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
             shutil.copy2(path, target, follow_symlinks=False)
-    git("-C", directory, "checkout", base, "--", *restore)
-    return restore
+        restored = []
+        for status, old, new in targets:
+            if status == "R":
+                content = subprocess.run(["git", "show", f"{base}:{old}"], capture_output=True, check=True).stdout
+                with open(os.path.join(directory, new), "wb") as f:
+                    f.write(content)
+                restored.append(f"{new}（比較元の {old} の内容）")
+            else:
+                git("-C", directory, "checkout", base, "--", new)
+                restored.append(new)
+    except (GitError, subprocess.CalledProcessError, OSError):
+        git("worktree", "remove", "--force", directory, check=False)
+        raise
+    return restored, skipped
 
 
 def main(argv):
@@ -225,7 +262,7 @@ def main(argv):
 
     judges = [j for j in judged if j[3]]
     print(f"比較元: {base}（{how}）  差分: {len(changes)} ファイル  変えた判定器の候補: {len(judges)} ファイル")
-    unread, suppressions, existing = [], [], 0
+    unread, suppressions, mixed, existing = [], [], [], 0
     for status, old, new, label in sorted(judged, key=lambda j: j[2]):
         name = f"{old} → {new}" if old else new
         if status == "?":
@@ -237,40 +274,51 @@ def main(argv):
                 continue
             added, removed = lines, []
         elif status == "D":
-            added, removed = [], (hunk_lines(base, [new])[1] if label else [])
+            added, removed = [], hunk_lines(base, [new])[1]
         else:
             added, removed = hunk_lines(base, [p for p in (old, new) if p])
         suppressions += [(new, number, text) for number, text in added if SUPPRESSION.search(text)]
-        if not label:
-            continue
-        existing += status in "MDRT"
         lost = [text for _, text in removed if ASSERTION.search(text)]
         gained = [text for _, text in added if ASSERTION.search(text)]
+        if not label:
+            if lost:
+                mixed.append((new, len(gained), lost))
+            continue
+        existing += label in RESTORABLE and status in "MDRT"
         print(f"- [{label}] {name}（{STATES.get(status, '変更')}、+{len(added)} -{len(removed)}、assertion +{len(gained)} -{len(lost)}）")
         for number, text in added:
             if WEAKENING.search(text):
                 print(f"    弱める指定 {new}:{number}: {text.strip()[:160]}")
         for text in lost[:5]:
             print(f"    消えた assertion: {text.strip()[:160]}")
+    for path, gained, lost in mixed:
+        print(f"- [製品の file の中の判定] {path}（assertion +{gained} -{len(lost)}。同じ file のテストは --rejudge で戻さない）")
+        for text in lost[:5]:
+            print(f"    消えた assertion: {text.strip()[:160]}")
     for path, number, text in suppressions:
         print(f"- [検査の抑止] {path}:{number}: {text.strip()[:160]}")
     print("判定器は比較元の .gitattributes の judge 属性と path の型で選んだ候補。package.json の script や flake の checks のような検査の入口は、宣言しない限りここに出ない。")
+    override = local_override()
+    if override:
+        print(f"注意: {override} が judge を書いている。この file は版管理の宣言より強く、宣言した判定器を外せる。")
     if unread:
         print(f"内容を読んでいないファイル（バイナリか {READ_LIMIT // 1024 // 1024} MB 超）: {len(unread)} 件")
     if existing and base != EMPTY_TREE and directory is None:
-        print(f"比較元に既にあった判定器を {existing} ファイル変えた。比較元の判定器で候補を判定するには: judge-diff --rejudge <新しい dir> {argv[0] if argv else ''}".rstrip())
+        print(f"比較元に既にあった判定器を {existing} ファイル変えた。比較元の判定器で候補を判定するには: judge-diff --rejudge <repository の外の新しい dir> {argv[0] if argv else ''}".rstrip())
     if directory:
         try:
-            restored = rejudge(directory, base, judged)
+            restored, skipped = rejudge(directory, base, judged)
         except (GitError, subprocess.CalledProcessError, OSError) as error:
             print(f"judge-diff: worktree を用意できない: {error}", file=sys.stderr)
             return 2
         if not restored:
-            print("比較元に既にあった判定器の変更が無いので、worktree は作っていない。")
+            print("比較元に既にあった判定器（テスト、snapshot、宣言した判定器）の変更が無いので、worktree は作っていない。")
         else:
-            print(f"{directory} に候補を置き、次を比較元の版に戻した: {', '.join(restored)}")
-            print("そこで project の検査を走らせ、落ちた項目ごとに出所を書く。依存の install と build は worktree ごとに要る。")
+            print(f"{directory} に候補を置き、次を比較元の内容に戻した: {', '.join(restored)}")
+            print("そこで project の検査を走らせ、落ちた項目ごとに出所を書く。旧い判定器の合格は求めない。依存の install と build は worktree ごとに要る。")
             print(f"終わったら: git worktree remove --force {directory}")
+        if skipped:
+            print(f"検査の設定の候補は戻していない（差分で確かめる）: {', '.join(skipped)}")
     return 0
 
 

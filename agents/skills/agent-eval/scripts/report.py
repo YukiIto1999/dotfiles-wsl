@@ -63,7 +63,8 @@ def main():
             meta = json.loads((run / "meta.json").read_text())
             summary, calls = parse(run)
             (run / "calls.json").write_text(json.dumps(calls, ensure_ascii=False, indent=1))
-            check = {}
+            # 判定の script が JSON を出した後に失敗しても、その JSON を合格に使わない。終了 status を別に残す
+            check = {"error": "check.sh is missing"}
             script = root / "tasks" / meta["task"] / "check.sh"
             if script.exists():
                 p = subprocess.run(["bash", str(script), str(run)], cwd=run / "repo", capture_output=True, text=True, timeout=900)
@@ -71,6 +72,8 @@ def main():
                     check = json.loads(p.stdout.strip().splitlines()[-1])
                 except (IndexError, json.JSONDecodeError):
                     check = {"error": (p.stdout + p.stderr)[-500:]}
+                if p.returncode != 0:
+                    check = {"error": f"check.sh exited {p.returncode}", "partial": check, "stderr": p.stderr[-500:]}
             res = {**meta, **summary, "check": check}
             out.write_text(json.dumps(res, ensure_ascii=False, indent=1))
         u = res["usage"]

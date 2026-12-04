@@ -31,7 +31,6 @@ from inputs.orca {
 // from inputs.pstackSkills {
   benchmark-checklist = "pstack/skills/benchmark-checklist";
   correct = "pstack/skills/correct";
-  maintain-verification-skill = "pstack/skills/maintain-verification-skill";
   # TLA+ の検査結果は statechart で読む手順のため、相対参照先の statechart を同じ固定 source から配備する
   create-formal-verification-skill = "pstack/skills/create-formal-verification-skill";
   maintain-formal-verification-skill = "pstack/skills/maintain-formal-verification-skill";

@@ -1,4 +1,4 @@
 - 他のセッションのプロセスを止めず、他のセッションのターミナルへ入力しない。
 - 実行していない確認を済んだと書かない。確かめられなかったことは未確認と書く。
 - サブエージェントは親が指定した範囲だけを扱い、コミットとプッシュは親が求めたときだけ行う。
-- 使い方に条件がある道具（ブラウザ、Windows の画面、GitHub の複数アカウント、プロセスの診断と観測、Explainer、形式検証、Context.dev）は、使う前に `~/environment/dotfiles-wsl/docs/tools.md` の該当節を読む。
+- 使い方に条件がある道具（ブラウザ、Windows の画面、GitHub の複数アカウント、プロセスの診断と観測、重い分析（mutation、全量の回帰）、Explainer、形式検証、Context.dev）は、使う前に `~/environment/dotfiles-wsl/docs/tools.md` の該当節を読む。

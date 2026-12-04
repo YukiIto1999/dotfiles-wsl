@@ -42,6 +42,19 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 - GitHub Actions の構文と式は `actionlint`、workflow とローカル action の安全性は `zizmor --offline .` で調べる。構文検査だけでは権限や credential の扱いを判定できない。
 - stage した差分の秘密情報は `betterleaks git --staged --validation=false --redact .` で調べる。履歴全体を調べるときは範囲を別に指定する。検出値を出力に残さず、credential を network へ送る検証は有効にしない。
 
+## 重い分析
+
+mutation、全量の回帰、長い探索のように受入を待たせない分析は、`agents-analysis.slice` で走らせる。CPU が空いたときだけ使うので、同時に走る受入、他の session、利用者の操作を CPU で遅らせない。入場の待ちは無く、すぐ始まる。
+
+```sh
+systemd-run --user --scope --quiet --collect --slice=agents-analysis.slice \
+  -p RuntimeMaxSec=3600 -p TimeoutStopSec=30 -- <command>
+```
+
+- 上限（`RuntimeMaxSec` の秒数）と結果の置き場は、分析を始める前に決める。上限に届くと scope の中の process を子まで止め、exit 137 で終わる。打ち切った範囲は未分析として残す。
+- 完了の報告、コミット、push は分析の結果を待たずに進め、分析で見つかった具体的な欠陥を通常の修正へ戻す。
+- 優先度が下がるのは CPU だけである。disk の I/O と memory（`agents.slice` の上限）は受入と分け合い、browser、port、一時 directory も分かれない。分析には共有の browser でなく自分で起動したものを使う。
+
 ## Linux の process と Nix の診断
 
 syscall は `strace`、CPU の内訳は `perf`、停止位置と thread は `gdb` で見る。対象は自分が起動した process と利用者に指定された process に限る。`hyperfine` は CLI や build の所要時間を反復して比べる道具で、関数や syscall ごとの観測とは分ける。kernel の制限で計測できないときは、共通の sysctl を下げずに不足を報告する。

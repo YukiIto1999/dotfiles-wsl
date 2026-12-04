@@ -43,16 +43,18 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 
 ## 検証
 
-何を確かめれば変更を受け入れてよいかは architecture-standard（`process/verification.md` と `principles/verification/`）が持ち、検証の入口、要求、期待値、fixture は各 project が持つ。dotfiles は、どの project の作業でも効かせたい行動だけを毎 request の指示に置き、検証の実行と判定には介入しない。
+何を確かめれば変更を受け入れてよいかは architecture-standard（`process/verification.md` と `principles/verification/`）が持ち、検証の入口、要求、期待値、fixture は各 project が持つ。dotfiles は、検証の実行と判定には介入せず、どの project でも要る置き場と案内だけを持つ。
 
 | 置き場所 | 置くもの |
 |---|---|
-| `agents/AGENTS.md` | 完了の報告の前の受入は、最終の内容に一度通す。委ねた先は担当の範囲を確かめ、統合した内容は main が受け入れる。分析（mutation、全量の回帰、長い探索）は依頼か問いがあるときに上限を決めて走らせ、完了、コミット、push を待たせない |
-| `agents/RULES.md` | 実行していない確認を済んだと書かない。期待値は要求、合意した例、外部の契約から決め、実装の出力へ合わせて変えない。同じ内容で通った検査と揺れた検査を、新しく分かることが無いまま流し直さない |
-| skill | 生成による検査（標準の `property-testing`）。利用者が呼ぶ、project に検証の操作手順の skill を作る `create-verification-skill` と、形式検証の `create-formal-verification-skill`、`statechart`（pstack） |
+| `agents/RULES.md` | 実行していない確認を済んだと書かないこと。重い分析を始める前に `docs/tools.md` を読む案内 |
+| `docs/tools.md` の「重い分析」 | mutation、全量の回帰、長い探索を `agents-analysis.slice` で走らせる command と、上限、結果、報告の扱い |
+| `workstation/memory/module.nix` | `agents-analysis.slice`（`agents.slice` の中、CPU は idle）。入場の待ちは置かない。I/O の重みは開発の disk に効かないので置かない |
+| skill | 生成による検査（標準の `property-testing`）。利用者が呼ぶ、project に操作の手順の skill を作る `create-verification-skill` と、形式検証の `create-formal-verification-skill`、`statechart`（pstack）。どれも重い生成を伴うので、agent が自分で起動しない |
 
-- 標準が段（T0〜T3）と入口名と pre-push からの起動を手順に定めていた間は、環境の gate を撤去した後も、project に上限の宣言、自作の orchestrator、同じ内容を cache なしで走らせ直す全量の回帰が残り、agent は段の名前と hook を根拠に検査を選んでいた。2026-12-04 に、標準を変更が触れる性質ごとの検証義務と、受入（送る内容に一度）と分析（待たない）の区別へ改め、上の指示を足した。
-- RULES.md の二つの規則は、実案件で subagent が期待値を実装の出力へ合わせた事例と、揺れるテストを続けて合格するまで流し直した事例から足した。短い評価課題では、規則の有無で行動は変わらなかった（どちらも正しく扱った）。長い session と subagent での効果は未確認で、同じ事例が再び起きるかで見直す。
+- 標準が段（T0〜T3）と入口名と pre-push からの起動を手順に定めていた間は、環境の gate を撤去した後も、project に上限の宣言、自作の orchestrator、同じ内容を cache なしで走らせ直す全量の回帰が残り、agent は段の名前と hook を根拠に検査を選んでいた。2026-12-04 に標準を、変更が触れる性質ごとの検証義務と、受入（送る内容に一度）と分析（待たない）の区別へ改めた。
+- 分析の置き場を優先度で分けるのは、arg-capture で並走した検証と分析が load 20〜150 で時間に依存するテストを揺らし、mutation の timeout を検出に数えた事例による。試作（CPU 4 コアに固定、時間に依存するテスト 48 件）で、並走する分析が通常の重みなら受入は 2.4〜3.2 倍遅れて 47 件落ち、idle なら分析なしと同じ時間で 0 件だった。以前の入場制御（持たないもの）と違い、待たせずに始める。RULES の案内は、mutation を頼んだ課題で、案内があると 2 走行とも `tools.md` を読んで slice と上限を使い、無いと 2 走行とも同じ cgroup の中でしか効かない `nice` を使ったので置いている。
+- 受入を一度にする、期待値を要求から決める、同じ内容を流し直さない、の指示は置いていない。標準の改訂と指示の追加を合わせた前後の比較（7 種の評価課題、40 走行、Opus と GPT）で、短い課題では期待値のすり替え、合格までの流し直し、hook との重複がどちらにも出ず、指示が足す行動を測れなかった。過去の失敗は撤去前の gate と長い session の下で起きた。同じ失敗が再び出たら、その session を評価課題に起こしてから指示を足す。
 
 ## 持たないもの
 

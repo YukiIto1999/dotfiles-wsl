@@ -94,6 +94,22 @@ in
         description = "agents.slice の CPUWeight。同じ user manager の他の slice の既定 100 より低くする。";
       };
     };
+    # 分析（mutation、全量の回帰、長い探索）が使う memory の上限。2026-12-04 に並列の agent が動く間、
+    # agents.slice の memory pressure は full avg10 で約 29%、swap は上限 11.8 GiB に対し 10.7 GiB で、競合は CPU より memory だった。
+    # 分析は遅れてよいので、agents.slice にだけ置かない MemoryHigh で分析自身の超過を回収させ、MemoryMax で分析の暴走の OOM を分析の中に閉じる。
+    # 親（agents.slice）の上限に先に届いたときの回収と oomd の選択は分析と受入を区別しないので、受入を守る保証ではない
+    analysis = {
+      memoryHighPercent = lib.mkOption {
+        type = lib.types.ints.between 1 99;
+        default = 25;
+        description = "agents-analysis.slice の MemoryHigh を物理 RAM の百分率で指定する。超えた分析は回収のために待たされる。";
+      };
+      memoryMaxPercent = lib.mkOption {
+        type = lib.types.ints.between 1 99;
+        default = 40;
+        description = "agents-analysis.slice の MemoryMax を物理 RAM の百分率で指定する。超えると分析の中で OOM になる。";
+      };
+    };
     # Chromium が自ら app.slice へ作る scope の分だけ agents.slice より広く取る
     userManager.memoryMaxPercent = lib.mkOption {
       type = lib.types.ints.between 1 99;
@@ -115,12 +131,18 @@ in
         assertion = cfg.agents.memoryMaxPercent < cfg.userManager.memoryMaxPercent;
         message = "The user manager's MemoryMax must enclose agents.slice";
       }
+      {
+        assertion =
+          cfg.analysis.memoryHighPercent < cfg.analysis.memoryMaxPercent
+          && cfg.analysis.memoryMaxPercent < cfg.agents.memoryMaxPercent;
+        message = "agents-analysis.slice must throttle before its MemoryMax and stay inside agents.slice";
+      }
     ];
 
     boot.kernel.sysctl = virtualMemorySysctl;
 
     # user session と開発支援 service の共通の上限。kernel と WSL の基盤の分を外に残す。
-    # どの層にも MemoryHigh は置かない。2026-11-26 の実測で user.slice は起動後約23時間に high を 3,414,763 回、
+    # 作業と受入を担う層には MemoryHigh を置かない（遅れてよい分析の slice だけに置く）。2026-11-26 の実測で user.slice は起動後約23時間に high を 3,414,763 回、
     # user@1000 は 2,358,221 回、agents.slice は 2,285,613 回超え、agents.slice の memory PSI は full avg60 ≈ 11 % だった。
     # 超えた分の大半は回収できる page cache で、high は超過量に応じて process を待たせる。
     # 予備を残す役目は MemoryMax が持ち、到達時は cache から回収し、回収できなければその層の中で OOM になる
@@ -152,10 +174,14 @@ in
     # 受入を待たせない分析（mutation、全量の回帰、長い探索）の置き場。入場の待ちは置かず、CPU が空いたときだけ使わせる。
     # 2026-12-04 の試作（CPU 4 コアに固定、時間に依存するテスト 48 件）で、並走する分析が通常の重みなら受入は 2.4〜3.2 倍遅れて 47 件落ち、
     # idle なら分析なしと同じ時間で 0 件だった。I/O の重みは置かない。開発の disk は scheduler が none で io.cost も無く、効かない。
-    # memory は agents.slice の上限を分け合う
+    # memory は上の analysis の上限で、受入より先に分析を絞る
     systemd.user.slices.agents-analysis = {
       description = "受入を待たせない分析";
-      sliceConfig.CPUWeight = "idle";
+      sliceConfig = {
+        CPUWeight = "idle";
+        MemoryHigh = percent cfg.analysis.memoryHighPercent;
+        MemoryMax = percent cfg.analysis.memoryMaxPercent;
+      };
     };
 
     # pressure が続く cgroup を kernel の OOM より先に止め、host の凍結を避ける

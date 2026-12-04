@@ -44,16 +44,16 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 
 ## 重い分析
 
-mutation、全量の回帰、長い探索のように受入を待たせない分析は、`agents-analysis.slice` で走らせる。CPU が空いたときだけ使うので、同時に走る受入、他の session、利用者の操作を CPU で遅らせない。入場の待ちは無く、すぐ始まる。
+mutation、全量の回帰、長い探索のように受入を待たせない分析は、`agents-analysis.slice` で走らせる。CPU は空いたときだけ使い、memory は分析の slice の上限の中に収まるので、同時に走る受入、他の session、利用者の操作を CPU と分析自身の使い過ぎでは遅らせない。agents.slice 全体の memory が尽きかけたときに分析を先に止める保証は無い。入場の待ちは無く、すぐ始まる。
 
 ```sh
 systemd-run --user --scope --quiet --collect --slice=agents-analysis.slice \
   -p RuntimeMaxSec=3600 -p TimeoutStopSec=30 -- <command>
 ```
 
-- 上限（`RuntimeMaxSec` の秒数）と結果の置き場は、分析を始める前に決める。上限に届くと scope の中の process を子まで止め、exit 137 で終わる。打ち切った範囲は未分析として残す。
-- 完了の報告、コミット、push は分析の結果を待たずに進め、分析で見つかった具体的な欠陥を通常の修正へ戻す。
-- 優先度が下がるのは CPU だけである。disk の I/O と memory（`agents.slice` の上限）は受入と分け合い、browser、port、一時 directory も分かれない。分析には共有の browser でなく自分で起動したものを使う。
+- 上限（`RuntimeMaxSec` の秒数）と結果の置き場は、分析を始める前に決める。上限に届くと scope の中の process を子まで止める（試した例では exit 137）。打ち切った範囲は未分析として残す。
+- 完了の報告、コミット、push は分析の結果を待たずに進め、分析で見つかった具体的な欠陥を通常の修正へ戻す。結果は道具の出力から読み、終了 status だけで判定しない。
+- slice の memory は物理の 25% を超えると回収のために分析が待たされ、40% で分析の中で OOM になる。disk の I/O は受入と分け合い、browser、port、一時 directory も分かれない。分析には共有の browser でなく自分で起動したものを使う。
 
 ## Linux の process と Nix の診断
 

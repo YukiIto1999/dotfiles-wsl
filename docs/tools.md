@@ -53,16 +53,19 @@ systemd-run --user --scope --quiet --collect --slice=agents-analysis.slice \
   -p RuntimeMaxSec=3600 -p TimeoutStopSec=30 -- <command>
 ```
 
-session の終わりを越えて走る分析（全量の mutation など）は、scope でなく名前を付けた一時の unit にし、結果を project の `work/analysis/<名前>/` に書く。unit は session が終わっても止まらない。作業の記録に名前と置き場を書き、続きの作業で回収する。
+session の終わりを越えて走る分析（全量の mutation など）は、scope でなく一時の unit にし、結果を project の `work/analysis/<名前>/` に書く。unit は session が終わっても止まらない。名前は走行ごとに新しくし（日時を含める）、作業の記録に名前と置き場を書き、続きの作業で回収する。
 
 ```sh
-mkdir -p work/analysis/<名前> && printf '%s\n' '<問い>' > work/analysis/<名前>/question
-systemd-run --user --quiet --unit=analysis-<名前> --slice=agents-analysis.slice \
-  -p RuntimeMaxSec=7200 --same-dir -E PATH -- \
-  sh -c '<command> > work/analysis/<名前>/output 2>&1; echo $? > work/analysis/<名前>/exit'
+name=<問いの短い名前>-$(date +%Y%m%d%H%M%S)
+mkdir -p "work/analysis/$name" && printf '%s\n' '<問い>' > "work/analysis/$name/question"
+systemd-run --user --quiet --unit="analysis-$name" --slice=agents-analysis.slice \
+  -p RuntimeMaxSec=7200 --same-dir -E PATH --expand-environment=no -- \
+  sh -c '<command> > "work/analysis/$1/output" 2>&1; echo $? > "work/analysis/$1/exit"' sh "$name"
 ```
 
-- 回収は `work/analysis/<名前>/exit` と `output` を読む。`exit` が無ければ打ち切りか取り消しなので、`systemctl --user show analysis-<名前> -p ActiveState -p Result` と `journalctl --user -u analysis-<名前>` で理由（`timeout` など）を確かめ、`systemctl --user reset-failed analysis-<名前>` で消す。unit は呼んだ shell の環境変数を `-E` で渡したものしか継がないので、devenv の中の command は `devenv shell -- <command>` で包む。
+- `--expand-environment=no` が無いと、systemd が `$` で始まる語を起動の前に自分の環境で置き換え、shell の変数や `$?` が壊れる。起動の直後に `systemctl --user show "analysis-$name" -p ActiveState` で `active` か、`exit` が既にあることを確かめる。
+- 回収は先に `systemctl --user show "analysis-$name" -p ActiveState -p Result` を見る。`active` なら未完了。`exit` があれば終わっていて、`output` を読む。止まっていて `exit` が無ければ打ち切りか取り消しなので、`Result`（`timeout` など）と `journalctl --user -u "analysis-$name"` で理由を確かめ、読んだ後に `systemctl --user reset-failed "analysis-$name"` で消す。
+- unit は呼んだ shell の環境変数を `-E` で渡したものしか継がないので、devenv の中の command は `devenv shell -- <command>` で包む。
 - 上限に届くと unit や scope の中の process を子まで止める（scope の例では exit 137）。打ち切った範囲は未分析として残す。
 - 完了の報告、コミット、push は分析の結果を待たずに進め、分析で見つかった具体的な欠陥を通常の修正へ戻す。結果は道具の出力から読み、終了 status だけで判定しない。
 - slice の memory は物理の 25% を超えると回収のために分析が待たされ、40% で分析の中で OOM になる。disk の I/O は受入と分け合い、browser、port、一時 directory も分かれない。分析には共有の browser でなく自分で起動したものを使う。

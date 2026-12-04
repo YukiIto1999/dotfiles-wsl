@@ -5,7 +5,7 @@ set -uo pipefail
 repo=@dotfilesDir@
 minimum_free_gib=@minimumFreeGiB@
 hindsight_url=@hindsightUrl@
-standard_clone=@standardClone@
+standard_dir=@standardDir@
 
 failures=0
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -99,17 +99,24 @@ for unit in $(systemctl --user list-units --all --no-legend --plain 'dotfiles-*.
   fi
 done
 
-# 9. The architecture-standard clone is refreshed daily.
-if [ -d "$standard_clone/.git" ]; then
-  fetched=$(stat -c %Y "$standard_clone/.git/FETCH_HEAD" 2>/dev/null || stat -c %Y "$standard_clone/.git/HEAD")
-  age_hours=$((($(date +%s) - fetched) / 3600))
-  if [ "$age_hours" -le 48 ]; then
-    pass "architecture-standard clone fetched ${age_hours}h ago"
-  else
-    warn "architecture-standard clone fetched ${age_hours}h ago" "dotfiles-standard-sync"
+# 9. Every deployed skill resolves, and the architecture-standard skills resolve into the checkout whose text the agents read.
+skills="$HOME/.omp/agent/skills"
+broken=$(find "$skills" -mindepth 1 -maxdepth 1 -xtype l -printf '%f ' 2>/dev/null)
+stale=""
+for name in standard-apply standard-conformance standard-feedback standard-update property-testing cli-design; do
+  target=$(readlink -f "$skills/$name" 2>/dev/null || true)
+  if [ "$target" != "$standard_dir/skills/$name" ] || [ ! -f "$target/SKILL.md" ]; then
+    stale="$stale$name "
   fi
+done
+if [ ! -d "$standard_dir/skills" ]; then
+  warn "architecture-standard checkout missing at $standard_dir" "git clone https://github.com/YukiIto1999/architecture-standard $standard_dir"
+elif [ -n "$stale" ]; then
+  warn "architecture-standard skills not served from $standard_dir: $stale" "dotfiles-rebuild"
+elif [ -n "$broken" ]; then
+  warn "skills without a source: $broken" "restore the skill in its checkout or drop it from agents/module.nix"
 else
-  warn "architecture-standard clone missing at $standard_clone" "dotfiles-standard-sync"
+  pass "all skills resolve; architecture-standard skills come from $standard_dir"
 fi
 
 # 10. Test containers left by interrupted tests. testcontainers-rs has no reaper (Ryuk), so a killed, aborted or

@@ -14,21 +14,22 @@ let
 
   # 本文は checkout から link し、編集を rebuild なしで反映する
   checkoutPath = relative: "${ws.dotfilesDir}/agents/${relative}";
-  standardClone = "${ws.homeDir}/.local/share/dotfiles-agent/architecture-standard";
   wrapperDirectory = ".local/share/dotfiles-agent/bin";
 
   localSkills = lib.mapAttrs (name: _: checkoutPath "skills/${name}") (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./skills)
   );
   upstreamSkills = import ./skills.nix { inherit inputs; };
-  # 標準は固定せず、dotfiles-standard-sync が更新する clone を指す。clone が無い間の link は宙に浮くだけで害はない
+  # 標準の skill は、agent が本文を読む checkout から link する。公開版の clone から配ると、本文と skill が別の版になった
+  # （2026-12-04 に property-testing の skill が本文より一つ前の版のまま配られていた）
   standardSkills = lib.genAttrs [
     "standard-apply"
     "standard-conformance"
     "standard-feedback"
     "standard-update"
     "property-testing"
-  ] (name: "${standardClone}/skills/${name}");
+    "cli-design"
+  ] (name: "${ws.standardDir}/skills/${name}");
   checkoutSkills = localSkills // standardSkills;
   duplicateSkills = lib.intersectLists (builtins.attrNames upstreamSkills) (
     builtins.attrNames checkoutSkills
@@ -98,36 +99,6 @@ let
   mcpConfig = (pkgs.formats.json { }).generate "omp-mcp.json" {
     # server が配る instructions は全 session と subagent の prompt へ入り、Skill を入口にする経路と別の初手を指示するため載せない
     mcpServers = lib.mapAttrs (_: server: { instructions = false; } // server) cfg.agents.mcpServers;
-  };
-
-  standardSync = pkgs.writeShellApplication {
-    name = "dotfiles-standard-sync";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.git
-    ];
-    text = ''
-      clone=${lib.escapeShellArg standardClone}
-      if [ ! -d "$clone/.git" ]; then
-        mkdir -p -- "$(dirname -- "$clone")"
-        git clone --quiet https://github.com/YukiIto1999/architecture-standard "$clone"
-        exit 0
-      fi
-      # 既定 branch を fast-forward だけで追う。手元の変更や分岐があれば止めて知らせる
-      git -C "$clone" fetch --quiet origin
-      git -C "$clone" remote set-head origin --auto >/dev/null
-      git -C "$clone" merge --ff-only --quiet "$(git -C "$clone" symbolic-ref --short refs/remotes/origin/HEAD)"
-    '';
-  };
-
-  dailyTimer = description: {
-    Unit.Description = description;
-    Timer = {
-      OnCalendar = "daily";
-      Persistent = true;
-      RandomizedDelaySec = "30m";
-    };
-    Install.WantedBy = [ "timers.target" ];
   };
 
   # 日次で最新の omp を profile へ入れ、起動できない世代は戻す
@@ -210,7 +181,6 @@ in
           ) upstreamSkills;
       in
       {
-        home.packages = [ standardSync ];
         # client の native installer や古い供給の残りが ~/.local/bin に同名の command を置くため、
         # wrapper はそれより前の専用 directory から引く（2026-11-26 の切替で ~/.local/bin/omp が旧版の 18.10.4 を起動した）
         home.sessionPath = lib.mkBefore [ "$HOME/${wrapperDirectory}" ];
@@ -230,16 +200,6 @@ in
           ${wrapperDirectory}.source = "${ompWrapper}/bin";
         }
         // skillFiles ".omp/agent/skills";
-
-        systemd.user.services.dotfiles-standard-sync = {
-          Unit.Description = "architecture-standard の clone を既定 branch へ fast-forward";
-          Service = {
-            Type = "oneshot";
-            Environment = [ "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt" ];
-            ExecStart = lib.getExe standardSync;
-          };
-        };
-        systemd.user.timers.dotfiles-standard-sync = dailyTimer "architecture-standard の日次同期";
 
         systemd.user.services.dotfiles-omp-update = {
           Unit.Description = "omp を最新へ更新";

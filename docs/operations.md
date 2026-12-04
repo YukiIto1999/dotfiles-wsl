@@ -57,7 +57,7 @@ Windows の `.wslconfig` はこのrepoからは書き換えない。`dotfiles-ws
 
 - flake input: `nix flake update [INPUT]` → `nix flake check` → commit → `dotfiles-rebuild`。
 - OMP: `dotfiles-omp-update.timer` が毎日 profile（`~/.local/state/nix/profiles/omp`）を最新へ更新し、起動確認に失敗すれば元へ戻す。手動では `systemctl --user start dotfiles-omp-update.service`。profile が無い間は flake input `llm-agents` の固定版で起動する。
-- architecture-standard の skill: `dotfiles-standard-sync.timer` が毎日公開版を取り込む。すぐに取り込むときは `dotfiles-standard-sync`。
+- architecture-standard の skill: agent が本文を読む checkout（`~/environment/architecture-standard`）へ link しているので、checkout の更新がそのまま次の読込から効く。
 
 ## 仮想 disk の容量回収
 

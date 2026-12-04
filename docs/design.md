@@ -41,6 +41,19 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 - 2026-11-27〜12-02の記録では、skillの読み方がmodelで大きく違った（1,000 tool呼出しあたりGPTは67.7回、Opusは2.4回）。GPTは同じskillを読み直し（main sessionの74%）、Opusは文書の案内があってもほとんど読まない。必ず効かせたいことはskillだけに置かず、AGENTS.md、RULES.md、rule、hookのどれかに置く。
 - 指示やskillを変えるときは、変更前後を`agent-eval`で新しいsessionに走らせて比べる。書いてあることと効いていることは別である。
 
+## 検証
+
+何を確かめれば変更を受け入れてよいかは architecture-standard（`process/verification.md` と `principles/verification/`）が持ち、検証の入口、要求、期待値、fixture は各 project が持つ。dotfiles は、どの project の作業でも効かせたい行動だけを毎 request の指示に置き、検証の実行と判定には介入しない。
+
+| 置き場所 | 置くもの |
+|---|---|
+| `agents/AGENTS.md` | 完了の報告の前の受入は、最終の内容に一度通す。委ねた先は担当の範囲を確かめ、統合した内容は main が受け入れる。分析（mutation、全量の回帰、長い探索）は依頼か問いがあるときに上限を決めて走らせ、完了、コミット、push を待たせない |
+| `agents/RULES.md` | 実行していない確認を済んだと書かない。期待値は要求、合意した例、外部の契約から決め、実装の出力へ合わせて変えない。同じ内容で通った検査と揺れた検査を、新しく分かることが無いまま流し直さない |
+| skill | 生成による検査（標準の `property-testing`）。利用者が呼ぶ、project に検証の操作手順の skill を作る `create-verification-skill` と、形式検証の `create-formal-verification-skill`、`statechart`（pstack） |
+
+- 標準が段（T0〜T3）と入口名と pre-push からの起動を手順に定めていた間は、環境の gate を撤去した後も、project に上限の宣言、自作の orchestrator、同じ内容を cache なしで走らせ直す全量の回帰が残り、agent は段の名前と hook を根拠に検査を選んでいた。2026-12-04 に、標準を変更が触れる性質ごとの検証義務と、受入（送る内容に一度）と分析（待たない）の区別へ改め、上の指示を足した。
+- RULES.md の二つの規則は、実案件で subagent が期待値を実装の出力へ合わせた事例と、揺れるテストを続けて合格するまで流し直した事例から足した。短い評価課題では、規則の有無で行動は変わらなかった（どちらも正しく扱った）。長い session と subagent での効果は未確認で、同じ事例が再び起きるかで見直す。
+
 ## 持たないもの
 
 次は過去に持っていたが、目的に対して害が大きいと分かったので持たない。数字は2026-10-12〜11-26のsession記録と実機の計測による（計測の記録は追跡外の`~/.local/share/dotfiles-wsl-archive/redesign-20261126/`）。

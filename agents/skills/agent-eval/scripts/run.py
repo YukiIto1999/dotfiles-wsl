@@ -28,8 +28,10 @@ def main():
     run.mkdir(parents=True)
     repo = run / "repo"
     shutil.copytree(tdir / "repo", repo)
-    subprocess.run("git init -q -b main && git add -A && git -c user.name=eval -c user.email=eval@example.invalid "
-                   "commit -q --no-verify -m 'chore: 評価用の初期状態の取り込み'", cwd=repo, shell=True, check=True)
+    # 課題の repo が .git を持てば、その履歴、設定（hook の path、remote）を保ったまま初期状態を足す
+    init = "git init -q" if (repo / ".git").exists() else "git init -q -b main"
+    subprocess.run(f"{init} && git add -A && git -c user.name=eval -c user.email=eval@example.invalid "
+                   "commit -q --no-verify --allow-empty -m 'chore: 評価用の初期状態の取り込み'", cwd=repo, shell=True, check=True)
     if (vdir / "rules").is_dir():
         shutil.copytree(vdir / "rules", repo / ".omp" / "rules")
     if (vdir / "RULES.md").exists():

@@ -20,10 +20,10 @@ description: skill・AGENTS.md・RULES・rule の変更を、新しい OMP sessi
 ```text
 <root>/variants/<name>/append.md   AGENTS.md（main session にだけ載る。none は空）
 <root>/variants/<name>/RULES.md    RULES.md（課題の repo の .omp/RULES.md へ入り、subagent にも載る）
-<root>/variants/<name>/skills/     その変種が見る skill（現行は ~/.omp/agent/skills を `rsync -aL` で実体として複製）
+<root>/variants/<name>/skills/     その変種が見る skill（現行は ~/.omp/agent/skills を `rsync -aL` で実体として複製し、`chmod -R u+w` で消せるようにする）
 <root>/variants/<name>/rules/      その変種の TTSR rule（任意、課題の repo の .omp/rules へ入る）
 <root>/variants/<name>/disable     落とす rule 名（配備済みの新しい rule を旧変種で無効にする）
-<root>/tasks/<id>/repo/            課題の repository（実行ごとに複製して commit する）
+<root>/tasks/<id>/repo/            課題の repository（実行ごとに複製して commit する。.git を置けば、履歴、hook の path、`.git/` の中の bare repo を指す remote を課題に含められる）
 <root>/tasks/<id>/prompt.md        利用者の依頼文
 <root>/tasks/<id>/check.sh         実行後に repo で走り、JSON を一行出す判定（隠した test は実行後にここで入れる）
 ```

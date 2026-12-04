@@ -46,12 +46,24 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 
 mutation、全量の回帰、長い探索のように受入を待たせない分析は、`agents-analysis.slice` で走らせる。CPU は空いたときだけ使い、memory は分析の slice の上限の中に収まるので、同時に走る受入、他の session、利用者の操作を CPU と分析自身の使い過ぎでは遅らせない。agents.slice 全体の memory が尽きかけたときに分析を先に止める保証は無い。入場の待ちは無く、すぐ始まる。
 
+始める前に、問い（何を知りたいか）、上限の秒数、結果の置き場を決める。結果は作業の文脈が残るうちに読む。差分に絞った分析は受入と並べて始め、完了の報告の前に結果を読み、生き残った mutant のような項目は file ごとに数件へ絞って原因を確かめる。間に合わなければ、未完了として報告に書き、置き場を示す。同じ作業の中で読む分析は scope で走らせる。
+
 ```sh
 systemd-run --user --scope --quiet --collect --slice=agents-analysis.slice \
   -p RuntimeMaxSec=3600 -p TimeoutStopSec=30 -- <command>
 ```
 
-- 上限（`RuntimeMaxSec` の秒数）と結果の置き場は、分析を始める前に決める。上限に届くと scope の中の process を子まで止める（試した例では exit 137）。打ち切った範囲は未分析として残す。
+session の終わりを越えて走る分析（全量の mutation など）は、scope でなく名前を付けた一時の unit にし、結果を project の `work/analysis/<名前>/` に書く。unit は session が終わっても止まらない。作業の記録に名前と置き場を書き、続きの作業で回収する。
+
+```sh
+mkdir -p work/analysis/<名前> && printf '%s\n' '<問い>' > work/analysis/<名前>/question
+systemd-run --user --quiet --unit=analysis-<名前> --slice=agents-analysis.slice \
+  -p RuntimeMaxSec=7200 --same-dir -E PATH -- \
+  sh -c '<command> > work/analysis/<名前>/output 2>&1; echo $? > work/analysis/<名前>/exit'
+```
+
+- 回収は `work/analysis/<名前>/exit` と `output` を読む。`exit` が無ければ打ち切りか取り消しなので、`systemctl --user show analysis-<名前> -p ActiveState -p Result` と `journalctl --user -u analysis-<名前>` で理由（`timeout` など）を確かめ、`systemctl --user reset-failed analysis-<名前>` で消す。unit は呼んだ shell の環境変数を `-E` で渡したものしか継がないので、devenv の中の command は `devenv shell -- <command>` で包む。
+- 上限に届くと unit や scope の中の process を子まで止める（scope の例では exit 137）。打ち切った範囲は未分析として残す。
 - 完了の報告、コミット、push は分析の結果を待たずに進め、分析で見つかった具体的な欠陥を通常の修正へ戻す。結果は道具の出力から読み、終了 status だけで判定しない。
 - slice の memory は物理の 25% を超えると回収のために分析が待たされ、40% で分析の中で OOM になる。disk の I/O は受入と分け合い、browser、port、一時 directory も分かれない。分析には共有の browser でなく自分で起動したものを使う。
 

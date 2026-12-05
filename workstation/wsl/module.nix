@@ -213,6 +213,9 @@ in
           "nofail"
           "x-systemd.automount"
           "x-systemd.mount-timeout=10s"
+          # Google ドライブのように Windows 側でアプリが volume を作り直す drive は、つないだままだと古い接続が
+          # ENODEV（No such device）で残る（2026-12-05 に GoogleDriveFS の再起動で起きた）。使わない間は外し、次に開くときに新しくつなぐ
+          "x-systemd.idle-timeout=60"
         ];
       };
     }) wsl.extraDrives

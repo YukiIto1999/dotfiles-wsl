@@ -50,12 +50,6 @@ let
 
   keyFromEnvironment = name: "!${lib.getExe' pkgs.coreutils "printenv"} ${name}";
   optionalModelProviders = {
-    refuseless = {
-      baseUrl = "https://api.refuseless.com/v1";
-      apiKey = keyFromEnvironment "REFUSELESS_API_KEY";
-      api = "openai-completions";
-      discovery.type = "openai-models-list";
-    };
     orcarouter = {
       baseUrl = "https://api.orcarouter.ai/v1";
       apiKey = keyFromEnvironment "ORCAROUTER_API_KEY";
@@ -141,10 +135,7 @@ let
       optionalModelProviders
       // webCredentials
       // {
-        typesafe = {
-          baseUrl = "https://api.typesafe.ai";
-          apiKey = keyFromSops "typesafe";
-        };
+        typesafe.apiKey = keyFromSops "typesafe";
       };
   };
 
@@ -180,6 +171,14 @@ let
           then error("OMP model providers must be a mapping")
           else (.providers // {}) as $existing
             | .providers = ($optional + $existing)
+            | del(.providers.refuseless | select(
+                . == {api: "openai-completions", apiKey, baseUrl: "https://api.refuseless.com/v1",
+                      discovery: {type: "openai-models-list"}}
+                and (.apiKey // "" | test("^!/nix/store/[a-z0-9]{32}-coreutils-[^/ ]+/bin/printenv REFUSELESS_API_KEY$"))
+              ))
+            | del(.providers.typesafe | select(
+                . == {apiKey, baseUrl: "https://api.typesafe.ai"} and .apiKey != null
+              ) | .baseUrl)
             | reduce ($web | to_entries[]) as $provider (.;
                 .providers[$provider.key].apiKey = $provider.value.apiKey)
           end

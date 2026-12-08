@@ -118,29 +118,35 @@ let
   };
 
   keyFromSops =
-    provider:
+    secret:
     "!sudo -n env SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt "
     + "${lib.getExe pkgs.sops} --config "
     + lib.escapeShellArg "${ws.dotfilesDir}/secrets/sops/assets/.sops.yaml"
     + " decrypt --extract "
-    + lib.escapeShellArg ''["${provider}"]["api_key"]''
+    + lib.escapeShellArg ''["${secret}"]["api_key"]''
     + " "
     + lib.escapeShellArg "${ws.dotfilesDir}/secrets/sops/assets/secrets.json";
 
-  webCredentials = lib.genAttrs [ "keenable" "exa" ] (provider: {
-    apiKey = keyFromSops provider;
-  });
+  # 標準 provider の google は Gemini API の有料キー（Google AI プランの月次クレジットを充当）で使う。
+  # Antigravity や Gemini CLI のログインを流用する provider は Google の規約違反になるため使わない
+  sopsCredentials =
+    lib.genAttrs [ "keenable" "exa" ] (provider: {
+      apiKey = keyFromSops provider;
+    })
+    // {
+      google.apiKey = keyFromSops "gemini";
+    };
   modelsSeed = (pkgs.formats.yaml { }).generate "omp-models.yml" {
     providers =
       optionalModelProviders
-      // webCredentials
+      // sopsCredentials
       // {
         typesafe.apiKey = keyFromSops "typesafe";
       };
   };
 
   # config.yml は利用者と OMP が書き換える。無いときだけ seed を置く。
-  # models.yml は既存の provider を残したまま、宣言した任意 provider の欠けを補い、web 検索の資格情報の取得方法をそろえる
+  # models.yml は既存の provider を残したまま、宣言した任意 provider の欠けを補い、sops から読む資格情報の取得方法をそろえる
   installOmpFiles = pkgs.writeShellApplication {
     name = "dotfiles-omp-files";
     runtimeInputs = [
@@ -166,7 +172,7 @@ let
       yq -c . "$models" > "$scratch/input"
       jq -c \
         --argjson optional ${lib.escapeShellArg (builtins.toJSON optionalModelProviders)} \
-        --argjson web ${lib.escapeShellArg (builtins.toJSON webCredentials)} '
+        --argjson credentials ${lib.escapeShellArg (builtins.toJSON sopsCredentials)} '
           if .providers != null and (.providers | type) != "object"
           then error("OMP model providers must be a mapping")
           else (.providers // {}) as $existing
@@ -179,7 +185,7 @@ let
             | del(.providers.typesafe | select(
                 . == {apiKey, baseUrl: "https://api.typesafe.ai"} and .apiKey != null
               ) | .baseUrl)
-            | reduce ($web | to_entries[]) as $provider (.;
+            | reduce ($credentials | to_entries[]) as $provider (.;
                 .providers[$provider.key].apiKey = $provider.value.apiKey)
           end
         ' "$scratch/input" > "$scratch/merged"

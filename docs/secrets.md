@@ -20,7 +20,8 @@ git diff -- secrets/sops/assets/secrets.json
 
 secret を追加するときは、先に値を消費する module に取得方法を宣言し、同じ key path を SOPS で追加する。
 平文 file を配備する場合は `sops.secrets` と必要な template または file owner を宣言し、consumer を確認してから commit と `dotfiles-rebuild` を行う。
-OMP は [`agents/omp/module.nix`](../agents/omp/module.nix) が宣言する native command で `typesafe/api_key`、`keenable/api_key`、`exa/api_key` を必要に応じて個別に復号する。
+OMP は [`agents/omp/module.nix`](../agents/omp/module.nix) が宣言する native command で `typesafe/api_key`、`keenable/api_key`、`exa/api_key`、`gemini/api_key` を必要に応じて個別に復号する。
+`gemini/api_key` は OMP の標準 provider `google` が使う Gemini API の有料キーで、Google AI プランの月次の API クレジットを充当する。Antigravity のログインは OMP に入れない（[道具の使い方](tools.md#antigravity-cliagy)）。
 Web 検索を切り替える前に、SOPS の編集でトップレベルの `keenable` と `exa` にそれぞれ `api_key` を設定する。
 キーはチャットやコマンド引数に貼らず、`models.yml` や OMP の認証 DB にも複製しない。
 `context-dev-scrape` は、トップレベルの `contextdev` に `api_key` を設定して rebuild したhostでだけ key を読める。

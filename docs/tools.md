@@ -33,6 +33,14 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 - HTTPS の Git は owner ごとに設定した account の credential を使う（[secrets](secrets.md#github-account)）。
 - merge、branch や resource の削除は直前に確認する。push 前に履歴を整える force push は確認しなくてよい。
 
+## Antigravity CLI（agy）
+
+- `agy` は Google の Antigravity CLI で、Google AI プラン（個人のサブスクリプション）でログインして直接使う。Google の規約は、無改変の `agy` を対話、headless（`agy -p`）、ACP、別の harness からの tool や subagent として動かすことを許し、Antigravity の OAuth token を他の道具で使うこと、runtime の改変、外部の agent loop の推論役にすること、アカウントの共有を禁じる。違反は Antigravity の利用停止になり、異議申し立ては一度しか通らない。
+- OMP の `google-antigravity`、`google-gemini-cli`、`antigravity-cli` の provider にはログインしない。前の二つは token を直接使い、`antigravity-cli` は agy のツールと既定の prompt を外して OMP の推論役にし、agy の token を OMP が更新する。OMP から Gemini を使うときは標準 provider の `google`（Gemini API の有料キー、[secrets](secrets.md)）を使う。
+- 自動で回すときは、一本ずつ間を空けて実行する。外部の cron や並列の展開で大量に回さず、定期の実行は agy の `/schedule` を使う。大量の処理は Gemini API のキーで行う。プロキシ、複数のアカウント、他社の agy 向け plugin（token を読むもの、`--remote-debugging-port` を足すもの、agy の prompt を外すもの）は使わない。
+- 方針（`AGENTS.md`）、skill、MCP server は `agents/` の宣言から `~/.gemini` へ配る。`~/.gemini/config/mcp_config.json` は生成物なので、`agy mcp add` と `/mcp` の有効・無効の切替は使えない。server は `agents/mcp/module.nix` に足す。
+- agy の会話は、`/config` の Enable Telemetry を切らない限り Antigravity と model の改善に使われ、人がレビューすることもある。この設定は `settings.json` ではなく Google アカウントに保存されるので、Antigravity App と他の machine にも効く。切った後も、サービスの提供と安全のための利用は続く。AI クレジットの自動消費（Use AI Credits、`useG1Credits`）は既定で切れており、そのままにする。
+
 ## Context.dev
 
 `context-dev-scrape <公開 HTTPS URL>` は、Context.dev の API で JavaScript 描画後の本文を取得する。通常の URL 取得で本文が空や画面の殻になったとき、または利用者が Context.dev を指定したときに使う。利用回数に枠があるので、同じ URL は一度だけ送る。非公開、認証付き、内部の URL は送らない（command も private な host を拒否する）。

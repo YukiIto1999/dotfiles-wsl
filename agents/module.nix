@@ -35,7 +35,9 @@ let
     builtins.attrNames checkoutSkills
   );
 
-  ompProfile = "${ws.homeDir}/.local/state/nix/profiles/omp";
+  profileDirectory = "${ws.homeDir}/.local/state/nix/profiles";
+  ompProfile = "${profileDirectory}/omp";
+  agyProfile = "${profileDirectory}/agy";
 
   # OMP の managed browser が起動する Chromium。指定が無いと OMP は Chrome for Testing を取得するが、
   # NixOS では共有 library が無く起動しない。下の omp の起動より前から動く session と共有 daemon は
@@ -67,22 +69,59 @@ let
     exec "$wrapped" "$@"
   '';
 
-  # OMP の process tree を memory の会計と上限のためだけに agents.slice の scope へ置く。
+  # agent の process tree を memory の会計と上限のためだけに agents.slice の scope へ置く。
   # user manager に届かないときも起動は拒まない
-  ompWrapper = pkgs.writeShellApplication {
+  sliceWrapper =
+    {
+      name,
+      environment,
+      executable,
+    }:
+    pkgs.writeShellApplication {
+      inherit name;
+      text = ''
+        ${environment}
+        if ${systemd}/bin/systemctl --user show --property=Version >/dev/null 2>&1; then
+          exec ${systemd}/bin/systemd-run --user --scope --quiet --collect --slice=agents.slice \
+            --unit="${name}-$$-$RANDOM.scope" -- ${executable} "$@"
+        fi
+        echo "${name}: systemd user manager is unreachable; starting outside agents.slice" >&2
+        exec ${executable} "$@"
+      '';
+    };
+  # MSBuild の node と build server は session の終了後も数時間残ったため再利用させない
+  buildEnvironment = ''
+    export MSBUILDDISABLENODEREUSE=1
+    export DOTNET_CLI_USE_MSBUILD_SERVER=0
+  '';
+  ompWrapper = sliceWrapper {
     name = "omp";
-    text = ''
-      # MSBuild の node と build server は session の終了後も数時間残ったため再利用させない
-      export MSBUILDDISABLENODEREUSE=1
-      export DOTNET_CLI_USE_MSBUILD_SERVER=0
+    environment = buildEnvironment + ''
       export PUPPETEER_EXECUTABLE_PATH=${ompBrowser}
-      if ${systemd}/bin/systemctl --user show --property=Version >/dev/null 2>&1; then
-        exec ${systemd}/bin/systemd-run --user --scope --quiet --collect --slice=agents.slice \
-          --unit="omp-$$-$RANDOM.scope" -- ${ompExecutable} "$@"
-      fi
-      echo "omp: systemd user manager is unreachable; starting outside agents.slice" >&2
-      exec ${ompExecutable} "$@"
     '';
+    executable = ompExecutable;
+  };
+
+  # Antigravity CLI。日次の更新が検証済みの世代を置く profile を優先し、無ければ flake の固定版を使う。
+  # 自己更新は store の本体を書き換えられないため止め、版は dotfiles-agy-update が上げる
+  agyExecutable = pkgs.writeShellScript "dotfiles-agy" ''
+    export AGY_CLI_DISABLE_AUTO_UPDATE=1
+    if [ -x ${lib.escapeShellArg "${agyProfile}/bin/agy"} ]; then
+      exec ${lib.escapeShellArg "${agyProfile}/bin/agy"} "$@"
+    fi
+    exec ${lib.getExe' llmAgents.antigravity-cli "agy"} "$@"
+  '';
+  agyWrapper = sliceWrapper {
+    name = "agy";
+    environment = buildEnvironment;
+    executable = agyExecutable;
+  };
+  agentWrappers = pkgs.symlinkJoin {
+    name = "dotfiles-agent-wrappers";
+    paths = [
+      ompWrapper
+      agyWrapper
+    ];
   };
 
   hookDirectory = pkgs.runCommandLocal "omp-hooks-pre" { } (
@@ -100,36 +139,67 @@ let
     # server が配る instructions は全 session と subagent の prompt へ入り、Skill を入口にする経路と別の初手を指示するため載せない
     mcpServers = lib.mapAttrs (_: server: { instructions = false; } // server) cfg.agents.mcpServers;
   };
+  # agy は同じ server を読む。OMP 固有の instructions と type は持たず、stdio の command、args、env、cwd と http の url をそのまま読む
+  agyMcpConfig = (pkgs.formats.json { }).generate "agy-mcp-config.json" {
+    mcpServers = lib.mapAttrs (
+      _: server:
+      removeAttrs server [
+        "instructions"
+        "type"
+      ]
+    ) cfg.agents.mcpServers;
+  };
 
-  # 日次で最新の omp を profile へ入れ、起動できない世代は戻す
-  ompUpdate = pkgs.writeShellApplication {
-    name = "dotfiles-omp-update";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.git
-      config.nix.package
-    ];
-    text = ''
-      profile=${lib.escapeShellArg ompProfile}
-      mkdir -p -- "$(dirname -- "$profile")"
-      if [ -e "$profile" ]; then
-        existed=1
-        nix profile upgrade --profile "$profile" --all
-      else
-        existed=0
-        nix profile install --profile "$profile" github:numtide/llm-agents.nix#omp
-      fi
-      if ! PI_SKIP_VERSION_CHECK=1 "$profile/bin/omp" --version; then
-        echo "dotfiles-omp-update: the new omp generation does not start; reverting" >&2
-        if [ "$existed" = 1 ]; then
-          nix profile rollback --profile "$profile"
+  # 日次で最新を profile へ入れ、起動できない世代は戻す
+  profileUpdate =
+    {
+      name,
+      profile,
+      package,
+      check,
+    }:
+    pkgs.writeShellApplication {
+      name = "dotfiles-${name}-update";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.git
+        config.nix.package
+      ];
+      text = ''
+        profile=${lib.escapeShellArg profile}
+        mkdir -p -- "$(dirname -- "$profile")"
+        if [ -e "$profile" ]; then
+          existed=1
+          nix profile upgrade --profile "$profile" --all
         else
-          rm -f -- "$profile"
+          existed=0
+          nix profile install --profile "$profile" github:numtide/llm-agents.nix#${package}
         fi
-        exit 1
-      fi
-      nix profile wipe-history --profile "$profile" --older-than 14d
-    '';
+        if ! ${check}; then
+          echo "dotfiles-${name}-update: the new ${name} generation does not start; reverting" >&2
+          if [ "$existed" = 1 ]; then
+            nix profile rollback --profile "$profile"
+          else
+            rm -f -- "$profile"
+          fi
+          exit 1
+        fi
+        nix profile wipe-history --profile "$profile" --older-than 14d
+      '';
+    };
+  agentUpdates = {
+    omp = profileUpdate {
+      name = "omp";
+      profile = ompProfile;
+      package = "omp";
+      check = ''PI_SKIP_VERSION_CHECK=1 "$profile/bin/omp" --version'';
+    };
+    agy = profileUpdate {
+      name = "agy";
+      profile = agyProfile;
+      package = "antigravity-cli";
+      check = ''AGY_CLI_DISABLE_AUTO_UPDATE=1 "$profile/bin/agy" --version'';
+    };
   };
 in
 {
@@ -196,29 +266,40 @@ in
           # omp は hook directory の中の symlink を読み込まない。Home Manager は file ごとに symlink を張るため、
           # directory ごと配備し、その中を実 file にする
           ".omp/agent/hooks/pre".source = hookDirectory;
+          # agy（Antigravity CLI と App）にも同じ方針、MCP server、skill を渡す。
+          # mcp_config.json は store の file なので、agy mcp add と /mcp の有効・無効の切替は使えない
+          ".gemini/AGENTS.md".source = policy;
+          ".gemini/config/mcp_config.json".source = agyMcpConfig;
           ".local/share/dotfiles-agent/references/modern-web-guidance".source = inputs.modernWebGuidance;
-          ${wrapperDirectory}.source = "${ompWrapper}/bin";
+          ${wrapperDirectory}.source = "${agentWrappers}/bin";
         }
-        // skillFiles ".omp/agent/skills";
+        // skillFiles ".omp/agent/skills"
+        // skillFiles ".gemini/config/skills";
 
-        systemd.user.services.dotfiles-omp-update = {
-          Unit.Description = "omp を最新へ更新";
-          Service = {
-            Type = "oneshot";
-            Environment = [ "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt" ];
-            ExecStart = lib.getExe ompUpdate;
-          };
-        };
-        systemd.user.timers.dotfiles-omp-update = {
-          Unit.Description = "omp の日次更新";
-          Timer = {
-            OnCalendar = "daily";
-            # 配備直後は profile が無く flake の固定版で起動するため、timer の開始から間を置かずに最新を入れる
-            OnActiveSec = "1min";
-            Persistent = true;
-          };
-          Install.WantedBy = [ "timers.target" ];
-        };
+        systemd.user.services = lib.mapAttrs' (
+          name: update:
+          lib.nameValuePair "dotfiles-${name}-update" {
+            Unit.Description = "${name} を最新へ更新";
+            Service = {
+              Type = "oneshot";
+              Environment = [ "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt" ];
+              ExecStart = lib.getExe update;
+            };
+          }
+        ) agentUpdates;
+        systemd.user.timers = lib.mapAttrs' (
+          name: _:
+          lib.nameValuePair "dotfiles-${name}-update" {
+            Unit.Description = "${name} の日次更新";
+            Timer = {
+              OnCalendar = "daily";
+              # 配備直後は profile が無く flake の固定版で起動するため、timer の開始から間を置かずに最新を入れる
+              OnActiveSec = "1min";
+              Persistent = true;
+            };
+            Install.WantedBy = [ "timers.target" ];
+          }
+        ) agentUpdates;
       };
   };
 }

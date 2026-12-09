@@ -156,6 +156,16 @@ done
 expect_secret_rejected large-diff.txt "$token"
 commit recovered-large-diff
 
+printf 'GITHUB_TOKEN="%s"\n' "ghp_$(printf 'b%.0s' {1..36})" >"$repo/assigned.txt"
+expect_secret_rejected assigned.txt "ghp_$(printf 'b%.0s' {1..36})"
+commit recovered-assigned
+
+# 語の途中に接頭辞の綴りを含む識別子（Weighs_ の ghs_）は秘密ではない。綴りを分けて書くのは、配備済みの旧い hook がこの file を拒むため。
+printf 'public void Wei%s_audited_sheets_as_a_prior_of_c_sheets() { }\n' ghs >"$repo/Identifier.cs"
+git -C "$repo" add Identifier.cs
+git -C "$repo" commit -q -m 'test: 検査の追加' </dev/null \
+  || fail 'pre-commit rejected an identifier that only contains a token prefix inside a word'
+
 age_key=$PWD/generated-age-key
 age-keygen -o "$age_key" 2>/dev/null
 age_secret=$(grep -E '^AGE-SECRET-KEY-' "$age_key")

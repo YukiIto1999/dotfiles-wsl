@@ -7,7 +7,8 @@ list_staged() {
 
 filter_secret_leaks() {
   local f
-  local secret_pattern='(ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}|AGE-SECRET-KEY-(PQ-)?1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}|(^|[^A-Za-z0-9_])(apikey_|sk-proj-|sk-ant-|sk-or-v1-)[A-Za-z0-9_-]{20,}'
+  # 接頭辞は語の頭にあるときだけ数える（`Weighs_audited_…` の `hs_` のような識別子の途中は秘密ではない）。
+  local secret_pattern='(^|[^A-Za-z0-9_])((ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}|(apikey_|sk-proj-|sk-ant-|sk-or-v1-)[A-Za-z0-9_-]{20,})|AGE-SECRET-KEY-(PQ-)?1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}'
   while IFS= read -r -d '' f; do
     [[ -z ${f} ]] && continue
     git diff --cached --no-color -- "${f}" \

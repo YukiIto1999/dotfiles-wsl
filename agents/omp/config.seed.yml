@@ -91,6 +91,9 @@ task:
       - openai-codex/gpt-6.2-sol:high
   showResolvedModelBadge: true
   enableLsp: true
+  # scout は bash を持たず MCP の道具の定義がすべて最初の文脈に載るので、調べ物に使う server に絞る
+  agentMcp:
+    scout: [chrome-devtools, github-account-1, context7, deepwiki, microsoft-learn, memory]
 model:
   loopGuard:
     enabled: true

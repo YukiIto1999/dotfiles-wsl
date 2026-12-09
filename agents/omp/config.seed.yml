@@ -95,3 +95,6 @@ model:
   loopGuard:
     enabled: true
     checkAssistantContent: true
+compaction:
+  thresholdTokens: 150000
+  experimentalContextManagement: true

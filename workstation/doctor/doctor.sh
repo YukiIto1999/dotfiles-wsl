@@ -79,14 +79,39 @@ if [ -n "$slice_cgroup" ]; then
   done
 fi
 
-# 7. Knowledge services.
+# 7. Agent sessions whose transcript has not changed for three days. Each keeps its memory and the OMP build it
+#    started with. Closing the tab or reloading the session on the current build is the user's call, so this only names them.
+idle_days=3
+now=$(date +%s)
+idle=()
+idle_mib=0
+for pid in $(pgrep -x omp 2>/dev/null); do
+  tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q -e __omp_worker -e browser-relay && continue
+  file=$(find "/proc/$pid/fd" -maxdepth 1 -lname "$HOME/.omp/agent/sessions/*" -printf '%l\n' 2>/dev/null |
+    grep -E "^$HOME/\.omp/agent/sessions/[^/]+/[^/]+\.jsonl$" | head -n 1)
+  [ -n "$file" ] || continue
+  age=$(((now - $(stat -c %Y "$file")) / 86400))
+  [ "$age" -ge "$idle_days" ] || continue
+  rss=$(awk '/^VmRSS/ { print int($2 / 1024) }' "/proc/$pid/status" 2>/dev/null)
+  version=$(readlink "/proc/$pid/exe" | grep -oE 'omp-[0-9][0-9.]*' | head -n 1)
+  idle+=("$pid(${version:-omp},${age}d,${rss:-0}MiB,$(readlink "/proc/$pid/cwd"))")
+  idle_mib=$((idle_mib + ${rss:-0}))
+done
+if [ ${#idle[@]} -eq 0 ]; then
+  pass "no agent session idle for $idle_days days or more"
+else
+  warn "${#idle[@]} agent session(s) idle for $idle_days+ days hold $idle_mib MiB: ${idle[*]}" \
+    "close the Orca tab, or quit OMP there and run omp --resume <session file> to reload it on the current build"
+fi
+
+# 8. Knowledge services.
 if curl -fsS -m 5 "$hindsight_url/health" >/dev/null 2>&1; then
   pass "Hindsight answers at $hindsight_url"
 else
   fail "Hindsight does not answer at $hindsight_url" "systemctl status docker-hindsight.service"
 fi
 
-# 8. Scheduled agent jobs: a failed last run is a failure until the next success.
+# 9. Scheduled agent jobs: a failed last run is a failure until the next success.
 #    Result is reset to success when a deploy reloads the unit, while ExecMainStatus keeps the last exit code.
 for unit in $(systemctl --user list-units --all --no-legend --plain 'dotfiles-*.service' 2>/dev/null | awk '{print $1}'); do
   result=$(systemctl --user show -P Result "$unit")
@@ -99,7 +124,7 @@ for unit in $(systemctl --user list-units --all --no-legend --plain 'dotfiles-*.
   fi
 done
 
-# 9. Every deployed skill resolves, and the architecture-standard skills resolve into the checkout whose text the agents read.
+# 10. Every deployed skill resolves, and the architecture-standard skills resolve into the checkout whose text the agents read.
 skills="$HOME/.omp/agent/skills"
 broken=$(find "$skills" -mindepth 1 -maxdepth 1 -xtype l -printf '%f ' 2>/dev/null)
 stale=""
@@ -119,7 +144,7 @@ else
   pass "all skills resolve; architecture-standard skills come from $standard_dir"
 fi
 
-# 10. Test containers left by interrupted tests. testcontainers-rs has no reaper (Ryuk), so a killed, aborted or
+# 11. Test containers left by interrupted tests. testcontainers-rs has no reaper (Ryuk), so a killed, aborted or
 #     failed-to-start test leaves its containers running or stopped, and nothing removes them on its own.
 #     Six hours is longer than any test run here; younger containers may still belong to a running test.
 if command -v docker >/dev/null 2>&1; then

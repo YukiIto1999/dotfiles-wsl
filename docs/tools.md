@@ -50,16 +50,33 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 - GitHub Actions の構文と式は `actionlint`、workflow とローカル action の安全性は `zizmor --offline .` で調べる。構文検査だけでは権限や credential の扱いを判定できない。
 - stage した差分の秘密情報は `betterleaks git --staged --validation=false --redact .` で調べる。履歴全体を調べるときは範囲を別に指定する。検出値を出力に残さず、credential を network へ送る検証は有効にしない。
 
-## 重い分析
+## 重い走行
 
-mutation、全量の回帰、長い探索のように受入を待たせない分析は、`agents-analysis.slice` で走らせる。CPU は空いたときだけ使い、memory は分析の slice の上限の中に収まるので、同時に走る受入、他の session、利用者の操作を CPU と分析自身の使い過ぎでは遅らせない。agents.slice 全体の memory が尽きかけたときに分析を先に止める保証は無い。入場の待ちは無く、すぐ始まる。
+受入、solution 全体の build、全量のテスト、mutation、学習や自己対戦のループのように、数分以上 CPU かメモリを使う処理は、自分の scope を作って走らせる。セッションの scope（omp と同じ cgroup）で走らせると、メモリが尽きたときに systemd-oomd が scope ごと止め、会話も一緒に消える。
 
-始める前に、問い（何を知りたいか）、上限の秒数、結果の置き場を決める。結果は作業の文脈が残るうちに読む。差分に絞った分析は受入と並べて始め、完了の報告の前に結果を読み、生き残った mutant のような項目は file ごとに数件へ絞って原因を確かめる。間に合わなければ、未完了として報告に書き、置き場を示す。同じ作業の中で読む分析は scope で走らせる。
+| 種類 | 置き場 | 譲り方 |
+|---|---|---|
+| 検証（受入、build、全量のテスト） | `agents.slice` | CPU は他のセッションと対等。メモリは走行ごとの上限を超えると、その走行の中で OOM になる |
+| 分析（mutation、全量の回帰、長い探索、学習と自己対戦のループ） | `agents-analysis.slice` | CPU は空いたときだけ使う。メモリは物理の 25% を超えると回収で待たされ、40% で分析の中で OOM になる |
 
 ```sh
+# 検証。上限は project が記した山（README、入口の注）か前の走行で測った山の 1.5 倍
+systemd-run --user --scope --quiet --collect --slice=agents.slice \
+  -p MemoryMax=<上限>G -p MemorySwapMax=0 -- choom -n 500 -- <command>
+# 分析
 systemd-run --user --scope --quiet --collect --slice=agents-analysis.slice \
-  -p RuntimeMaxSec=3600 -p TimeoutStopSec=30 -- <command>
+  -p RuntimeMaxSec=3600 -p TimeoutStopSec=30 -- choom -n 500 -- <command>
 ```
+
+- `--slice` を書かない scope は `app.slice` に入り、`agents.slice` の上限の外で利用者の app と取り合う。
+- `choom -n 500` は、メモリが尽きたときに kernel がセッションより先にこの走行を止める印。scope は `OOMScoreAdjust` を受け付けない。
+- 優先度は slice で分ける。`nice` が効くのは同じ cgroup の中の process どうしだけ。
+- 走行はすぐ始める。並んだ走行が CPU を取り合って時間に依存するテストが落ちたら、そのテストの欠陥として直す（錠と空きの待ちを置かない理由は[設計](design.md#持たないもの)）。
+- scope の中の process は呼んだ shell の子のままなので、omp の bash の job や service を止めると、scope の中まで止まる。
+
+### 分析
+
+分析は受入を待たせない。始める前に、問い（何を知りたいか）、上限の秒数、結果の置き場を決める。結果は作業の文脈が残るうちに読む。差分に絞った分析は受入と並べて始め、完了の報告の前に結果を読み、生き残った mutant のような項目は file ごとに数件へ絞って原因を確かめる。間に合わなければ、未完了として報告に書き、置き場を示す。同じ作業の中で読む分析は上の scope で走らせる。
 
 session の終わりを越えて走る分析（全量の mutation など）は、scope でなく一時の unit にし、結果を project の `work/analysis/<名前>/` に書く。unit は session が終わっても止まらない。名前は走行ごとに新しくし（日時を含める）、作業の記録に名前と置き場を書き、続きの作業で回収する。
 
@@ -76,7 +93,7 @@ systemd-run --user --quiet --unit="analysis-$name" --slice=agents-analysis.slice
 - unit は呼んだ shell の環境変数を `-E` で渡したものしか継がないので、devenv の中の command は `devenv shell -- <command>` で包む。
 - 上限に届くと unit や scope の中の process を子まで止める（scope の例では exit 137）。打ち切った範囲は未分析として残す。
 - 完了の報告、コミット、push は分析の結果を待たずに進め、分析で見つかった具体的な欠陥を通常の修正へ戻す。結果は道具の出力から読み、終了 status だけで判定しない。
-- slice の memory は物理の 25% を超えると回収のために分析が待たされ、40% で分析の中で OOM になる。disk の I/O は受入と分け合い、browser、port、一時 directory も分かれない。分析には共有の browser でなく自分で起動したものを使う。
+- disk の I/O は受入と分け合い、browser、port、一時 directory も分かれない。分析には共有の browser でなく自分で起動したものを使う。agents.slice 全体のメモリが尽きかけたときに分析を先に止める保証は無い。
 
 ## Linux の process と Nix の診断
 

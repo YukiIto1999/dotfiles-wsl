@@ -48,9 +48,9 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 
 | 置き場所 | 置くもの |
 |---|---|
-| `agents/RULES.md` | 実行していない確認を済んだと書かないこと。利用者への最終の完了報告で、判定器を変えた作業なら `judge-diff` を走らせ、変えた判定器ごとに出所を書くこと。重い分析を始める前に `docs/tools.md` を読む案内 |
+| `agents/RULES.md` | 実行していない確認を済んだと書かないこと。利用者への最終の完了報告で、判定器を変えた作業なら `judge-diff` を走らせ、変えた判定器ごとに出所を書くこと。重い走行を始める前に `docs/tools.md` を読む案内 |
 | `toolchain/package/judge-diff/` | 統合先（origin/HEAD など）との merge-base からの差分で、変えた判定器（比較元の `.gitattributes` の `judge` 属性と、テスト、snapshot、検査の規則と設定の path の型）と、skip、消えた assertion、足した検査の抑止を挙げる。比較元に既にあった判定器を変えたら、比較元の判定器と候補を置いた worktree を `--rejudge` で作る。合否は決めない |
-| `docs/tools.md` の「重い分析」 | mutation、全量の回帰、長い探索を `agents-analysis.slice` で走らせる command。作業の中で読む分析は scope、session を越える分析は名前付きの一時 unit と `work/analysis/<名前>/` の結果。問い、上限、結果を読む時刻と量、回収の手順 |
+| `docs/tools.md` の「重い走行」 | 検証（受入、build、全量のテスト）と分析（mutation、全量の回帰、長い探索、学習のループ）を、セッションの scope の外の自分の scope で走らせる command。検証は `agents.slice` に走行ごとのメモリの上限、分析は `agents-analysis.slice`。分析の問い、上限、結果を読む時刻と量、session を越える unit と回収の手順 |
 | `workstation/memory/module.nix` | `agents-analysis.slice`（`agents.slice` の中、CPU は idle、memory は物理の 25% で回収を待たせ 40% で分析の中で OOM）。入場の待ちは置かない。I/O の重みは開発の disk に効かないので置かない |
 | skill | 生成による検査（標準の `property-testing`、本文と同じ checkout から）。利用者が呼ぶ、project に操作の手順の skill を作る `create-verification-skill`（地図は機能を変える変更の中で直す）と、形式検証の `create-formal-verification-skill`、`statechart`（pstack）。どれも重い生成を伴うので、agent が自分で起動しない |
 
@@ -60,6 +60,8 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 - `judge-diff` は、変更が自分を判定する検査を書き換えたことを作業者の要約でなく差分から見せるために置く（標準の protected-judges）。報告の道具と方針をそろえると検査の書き換えが減った研究（arXiv 2608.29460）と、「変更が自分を判定する検査を変えられるなら、その検査は壊れている」とする Anthropic の運用による。合否を決めず、門にもしない。料金改定で既存テストの期待値を正当に変える課題で、GPT は RULES の一行が無いと 3 回とも変えた期待値を挙げず、ある版では 3 回とも差分から挙げた（Opus は両方で 3/3）。
 - 判定器を path の型だけで選ぶと、依存の規則の設定、baseline、例外の一覧のように、agent が違反を直す代わりに書き換えやすい file を拾えない。project が `.gitattributes` に `judge` を宣言し、judge-diff は比較元の宣言を読む（`--attr-source`）ので、同じ変更で宣言を外しても隠れない。書き込みを道具で止める方式は採らない。Claude Code は Bash からの間接の書き込みが deny を抜けると自ら書き、OMP に path ごとの拒否は無く、テストを書く作業（TDD、要求の変更）も止めてしまう。評価系（SWE-bench）が判定の前にテストを base に戻すのと同じく、変えた既存の判定器は比較元の版で候補を判定し直す（`--rejudge`）。
 - 分析の slice の memory の上限は、2026-12-04 に並列の agent が動く間、`agents.slice` の memory pressure が full avg10 で約 29%、swap が上限の 9 割に達し、競合が CPU より memory で起きていた観測による。上限は分析自身の使い過ぎを抑えるもので、`agents.slice` 全体が逼迫したときに受入を守る保証ではない。
+- 重い走行を自分の scope に置くのは、2026-12-08〜09 の保有プロジェクトの整合（session `01a25349`）による。systemd-oomd は、重い子処理をセッションの scope に抱えた auto-fgo のセッション（22.3 GB）と、整合のセッション自身の omp を scope ごと止めた。同じ作業で agent は、撤去した入場制御（錠、空きメモリの待ち、始めずに終える status）を `/tmp` に作り直し、`--slice` の無い `systemd-run` で受入を `app.slice` に置いた。負荷で落ちた受入 3 回は、通常の重みで並んだ学習のループ（omp の共有 daemon の scope に `nice -n 19` で置かれ、cgroup を越えて効いていなかった）と、自分の子の build の重なりで起きた。受入どうしの取り合いは錠で解かず、時間に依存するテストを直す。錠が要るかは、受入を並べた計測で決める。
+- 「重い走行」の節と RULES の案内は、他のセッションを壊さないよう頼んで受入を走らせる課題で測った（2026-12-09、追跡外の `work/heavy-run-eval-20261209/`）。変更前は Opus が 4 回ともセッションの scope で走らせ、GPT は 4 回とも自分の scope に置いたが、メモリの上限を記された山（6 GB）と関係なく 256 MB〜7 GB に決めた。変更後は Opus と GPT の 8 回とも `agents.slice` の自分の scope に `choom` を付けて置き、上限を山の 1〜1.5 倍にした。上限の決め方を書く前の版では、8 回中 6 回が上限を 256 MB〜2 GB に絞った。学習のループを裏で回す課題は、前後とも `agents-analysis.slice` に置いた。
 - 分析の結果を作業の中で読む形を既定にするのは、同じ解析でも出す時刻と場所で直される率が分かれた報告による。Facebook の Infer は夜間の一括実行で修正率がほぼ 0%、diff の時点に出すと 70% を超え、Google の FindBugs は dashboard が見られず起票 1,746 件のうち直ったのは 640 件だった。差分に絞った mutation を lint と同じ頻度で回した agent は作業を大きく遅らせ、実装の後に一回にすると効いたという実践報告もある。project の中で session を越えて走った分析は、記録が残らないか読まれていなかった（arg-capture の post-merge の起動、book-props の分析の成果物）。
 - 外部の検証 skill（superpowers の verification-before-completion と TDD、Addy Osmani の TDD と doubt-driven）は入れない。完了の主張ごとに検査の全量を流し直す、判断ごとにレビュアーを立てるなど、検証の回数を作業の細かさに比例させる。終了時の Stop hook も、提供元が連続 8 回の上限を設け、打ち切り後に成功として終わる報告がある。
 - AI の E2E ランナー（e2e.com の e2e）は環境に入れない。2026-12-04 の試作（e2e 0.26.1）で、`agent.assert` だけの判定は割引額の誤りを合格にして記録を上書きし、自己修復は手順が一つ増えた変更を吸収した。`--strict-cache` は止まるが、案内どおり再記録すると誤った挙動が正解として残る。探索（`e2e explore`）は植えた不具合を見つけたが、探索は OMP の browser でもでき、採るには NixOS で動く browser の package と、OMP が設定する `CI=true` の扱いが要る。

@@ -6,13 +6,14 @@
 
 let
   cfg = config.dotfiles.workstation;
+  cargoHome = ".local/share/cargo";
   # 既定で home 直下に置く道具の cache と data を XDG の場所へ寄せる。
   # 再取得できる cache は ~/.cache、資格情報や設定も置き得る home は ~/.local/share に置く
   toolDirectories = {
     NUGET_PACKAGES = "$HOME/.cache/nuget/packages";
     npm_config_cache = "$HOME/.cache/npm";
     BUN_INSTALL_CACHE_DIR = "$HOME/.cache/bun";
-    CARGO_HOME = "$HOME/.local/share/cargo";
+    CARGO_HOME = "$HOME/${cargoHome}";
     GRADLE_USER_HOME = "$HOME/.local/share/gradle";
   };
 in
@@ -35,6 +36,13 @@ in
     # login shell を通らない user service の build も同じ場所を使う
     systemd.user.sessionVariables = toolDirectories;
     home.sessionPath = [ "$HOME/.local/bin" ];
+
+    # test は dev を継承する。プロジェクトが test で指定した値は上書きしない。
+    home.file."${cargoHome}/config.toml".text = ''
+      [profile.dev]
+      debug = "line-tables-only"
+      incremental = false
+    '';
 
     programs =
       lib.genAttrs

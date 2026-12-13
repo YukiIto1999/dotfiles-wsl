@@ -59,6 +59,17 @@ Windows の `.wslconfig` はこのrepoからは書き換えない。`dotfiles-ws
 - OMP と agy: `dotfiles-omp-update.timer` と `dotfiles-agy-update.timer` が毎日 profile（`~/.local/state/nix/profiles/omp`、`~/.local/state/nix/profiles/agy`）を llm-agents.nix の最新へ更新し、起動確認に失敗すれば元へ戻す。手動では `systemctl --user start dotfiles-omp-update.service`（agy は `dotfiles-agy-update.service`）。profile が無い間は flake input `llm-agents` の固定版で起動する。agy の自己更新は止めている。
 - architecture-standard の skill: agent が本文を読む checkout（`~/environment/architecture-standard`）へ link しているので、checkout の更新がそのまま次の読込から効く。
 
+## Rust のビルド容量
+
+開発ビルドでは差分コンパイルを無効にし、デバッグ情報はバックトレース用のファイル名と行番号に絞る。テストも個別の指定がなければこの設定を継承する。変更のない依存クレートは引き続き再利用できる。
+
+- 同じクレートを繰り返し編集するときは `CARGO_INCREMENTAL=1 cargo test` で差分コンパイルを有効にできる。
+- 変数をデバッガで調べるときは `CARGO_PROFILE_DEV_DEBUG=full cargo build` または `CARGO_PROFILE_TEST_DEBUG=full cargo test` を使う。
+
+この開発機の `$CARGO_HOME/config.toml` は `Cargo.toml` の `profile.dev` にある `incremental` と `debug` より優先される。プロジェクトで別の値を使うには、プロジェクトの `.cargo/config.toml` で指定する。
+
+設定を変えてビルドしても、旧設定の成果物は残ることがある。大きなプロジェクトでは再ビルドの前に空き容量を確認する。
+
 ## 仮想 disk の容量回収
 
 root の ext4 は discard なしで mount し、定期の fstrim も動かさない（[データの復旧](recovery.md)）。WSL の中で消した領域は `ext4.vhdx` の中で使用中のまま残るので、Windows の drive の空きは増えず、SSD もその領域を空きとして扱えない。空きの少ない QLC の SSD では、これが書込みの遅さと摩耗につながる。

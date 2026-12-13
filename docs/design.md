@@ -15,7 +15,7 @@ agentの完了と品質の判定は、harness（OMP）、各projectの検査、�
 |---|---|---|
 | 開発機 | `hosts/`、`workstation/` | NixOS-WSL、nix、user、locale、font、storage、memoryの保護、Docker、適用（`dotfiles-rebuild`）、点検（`dotfiles-doctor`） |
 | 秘密情報と身元 | `secrets/`、`identity/` | sops-nix、GitHub accountとGitの身元 |
-| 開発道具 | `toolchain/` | CLI、language server、Gitの設定とglobal hook |
+| 開発道具 | `toolchain/` | CLI、language server、Gitの設定とglobal hook、projectの定時の照合（`dotfiles-check-*`） |
 | agentの設定 | `agents/` | clientのbinaryと起動wrapper（OMP、agy）、OMPの設定、MCP server、方針（`AGENTS.md`、`RULES.md`）、出力に応じて差し込むrule（`rules/`）、skill |
 | 知識 | `knowledge/` | Hindsight（記憶）、記憶の実行環境とMCP、日誌、訂正の収穫 |
 

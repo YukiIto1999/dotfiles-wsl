@@ -111,7 +111,7 @@ else
   fail "Hindsight does not answer at $hindsight_url" "systemctl status docker-hindsight.service"
 fi
 
-# 9. Scheduled agent jobs: a failed last run is a failure until the next success.
+# 9. Scheduled jobs (agent jobs, updates, project checks): a failed last run is a failure until the next success.
 #    Result is reset to success when a deploy reloads the unit, while ExecMainStatus keeps the last exit code.
 for unit in $(systemctl --user list-units --all --no-legend --plain 'dotfiles-*.service' 2>/dev/null | awk '{print $1}'); do
   result=$(systemctl --user show -P Result "$unit")

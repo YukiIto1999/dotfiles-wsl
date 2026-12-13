@@ -1,5 +1,15 @@
+{ config, pkgs, ... }:
+
 {
   dotfiles = {
+    # 生成物が固定した依存の版が後から registry で取り下げられても、準備の入力が変わらなければ誰も気付かなかった（serde 1.0.229 の yank、2026-12）
+    toolchain.projectChecks.contract-generator-registry = {
+      description = "contract-generator の生成物が固定する依存の取り下げの照合";
+      directory = "${config.dotfiles.workstation.homeDir}/projects/libraries/contract-generator";
+      command = "npm run --silent audit:registry";
+      packages = [ pkgs.nodejs_24 ];
+    };
+
     toolchain.git.scopedIdentities = {
       work = [ "~/projects/business/" ];
       # ARG の調査と道具は IWASHI08 の repository に置き、作者も IWASHI08 にそろえる

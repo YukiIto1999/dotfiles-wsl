@@ -61,7 +61,10 @@ let
   };
 in
 {
-  imports = [ ./git/module.nix ];
+  imports = [
+    ./git/module.nix
+    ./project-checks/module.nix
+  ];
 
   # 責務を持つ unit が所有しない、全 project 横断で使う実行ファイル
   options.dotfiles.toolchain.packages = lib.mkOption {

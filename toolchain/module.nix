@@ -185,6 +185,7 @@ in
       explainerSource = self.inputs.explainerSkills;
     };
     judge-diff = pkgs.callPackage ./package/judge-diff/package.nix { };
+    heavy-run = pkgs.callPackage ./package/heavy-run/package.nix { };
     semgrep = pkgs.callPackage ./package/semgrep.nix { };
     gdb = pkgs.callPackage ./package/gdb.nix { };
     nix-locate = pkgs.callPackage ./package/nix-locate.nix { };

@@ -61,9 +61,16 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 
 ```sh
 # 検証。上限は project が記した山（README、入口の注）か前の走行で測った山の 1.5 倍
+heavy-run verify --memory <上限> -- <command>
+# 分析（--runtime の既定は 3600 秒）
+heavy-run analysis --runtime <秒> -- <command>
+```
+
+- `heavy-run` は次の scope を作る薄い入口で、project の受入の入口（justfile、devenv の script）に埋めれば、agent が scope を書き忘れても自分の scope に入る。heavy-run の scope の中から呼んだ heavy-run と、user の systemd が無い環境（CI、container）では、scope を作らずにそのまま実行する。
+
+```sh
 systemd-run --user --scope --quiet --collect --slice=agents.slice \
   -p MemoryMax=<上限>G -p MemorySwapMax=0 -- choom -n 500 -- <command>
-# 分析
 systemd-run --user --scope --quiet --collect --slice=agents-analysis.slice \
   -p RuntimeMaxSec=3600 -p TimeoutStopSec=30 -- choom -n 500 -- <command>
 ```

@@ -70,6 +70,8 @@ let
   '';
 
   # agent の process tree を memory の会計と上限のためだけに agents.slice の scope へ置く。
+  # oomd が agents.slice の pressure で止める先は、session より heavy-run の走行を先に選ばせる（choom -n 500 と同じ順）。
+  # 2026-12-13 に oomd は agents.slice の pressure で、pgscan が最も多かった 1 GiB の session の scope を会話ごと止めた。
   # user manager に届かないときも起動は拒まない
   sliceWrapper =
     {
@@ -83,7 +85,7 @@ let
         ${environment}
         if ${systemd}/bin/systemctl --user show --property=Version >/dev/null 2>&1; then
           exec ${systemd}/bin/systemd-run --user --scope --quiet --collect --slice=agents.slice \
-            --unit="${name}-$$-$RANDOM.scope" -- ${executable} "$@"
+            -p ManagedOOMPreference=avoid --unit="${name}-$$-$RANDOM.scope" -- ${executable} "$@"
         fi
         echo "${name}: systemd user manager is unreachable; starting outside agents.slice" >&2
         exec ${executable} "$@"

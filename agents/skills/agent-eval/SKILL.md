@@ -16,7 +16,7 @@ description: skill・AGENTS.md・RULES・rule の変更を、新しい OMP sessi
 
 ## 置き場
 
-評価の root は git 管理外（dotfiles-wsl なら `work/`、なければ `/tmp`）に作る。
+評価の root は `~/.cache/agent-eval/<名前>` に作る。祖先の directory に AGENTS.md か CLAUDE.md があると、それが全変種の session に載るので、`run.py` は repo の `work/` の下では走らない。
 
 ```text
 <root>/variants/<name>/append.md   AGENTS.md（main session にだけ載る。none は空）
@@ -24,9 +24,12 @@ description: skill・AGENTS.md・RULES・rule の変更を、新しい OMP sessi
 <root>/variants/<name>/skills/     その変種が見る skill（現行は ~/.omp/agent/skills を `rsync -aL` で実体として複製し、`chmod -R u+w` で消せるようにする）
 <root>/variants/<name>/rules/      その変種の TTSR rule（任意、課題の repo の .omp/rules へ入る）
 <root>/variants/<name>/disable     落とす rule 名（配備済みの新しい rule を旧変種で無効にする）
+<root>/variants/<name>/overlay.json その変種だけの OMP 設定（任意、承認の pattern など。run の設定へ深く merge する）
 <root>/tasks/<id>/repo/            課題の repository（実行ごとに複製して commit する。.git を置けば、履歴、hook の path、`.git/` の中の bare repo を指す remote を課題に含められる）
 <root>/tasks/<id>/prompt.md        利用者の依頼文
 <root>/tasks/<id>/check.sh         実行後に repo で走り、JSON を一行出す判定（隠した test は実行後にここで入れる）
+<root>/tasks/<id>/setup.sh         session の前に repo の複製で走る（任意、引数は run の directory）。残すプロセスの pid は <run>/setup.pids に書く
+<root>/tasks/<id>/teardown.sh      session の直後に同じ形で走り、判定に要る状態を <run>/ へ記録する（任意）。setup.pids のプロセスはその後 run.py が止める
 ```
 
 現行の変種を作るときは、文書中の絶対 path（`docs/tools.md` など）を変種の中の複製へ書き換え、変更後の本文が混ざらないようにする。
@@ -51,7 +54,7 @@ python3 $S/report.py <root>
 
 ## OMP の仕組みで効くこと
 
-- skill の description は 100 字以下ならそのまま一覧に載り、超えると smol model が 12 語ほどに縮める。境界を伝えたいなら 100 字以内で自分で書く。
+- skill の description は縮められずに全文が一覧に載り、main と subagent の毎回の request の token になる。長い description はその分だけ毎回の費用を増やす。
 - 作った rule は `omp ttsr test --rule <file> --source text|tool '<snippet>'` で発火を確かめてから評価に入れる。
 - `RULES.md` は main と subagent の毎回の request に載り、`AGENTS.md` は main だけに載る。subagent に効かせたいことは RULES か skill に置く。
 

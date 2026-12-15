@@ -27,6 +27,9 @@ Web 検索を切り替える前に、SOPS の編集でトップレベルの `kee
 `context-dev-scrape` は、トップレベルの `contextdev` に `api_key` を設定して rebuild したhostでだけ key を読める。
 [`toolchain/module.nix`](../toolchain/module.nix) が key file を主 user 所有の mode `0400` で `/run/secrets/contextdev/api_key` へ配備し、command の curl がその file を直接読む。
 未登録の host は rebuild でき、command は未登録を示して終了する。
+`tcs-ocr-release/nix-signing-key` は tcs-ocr-beta の release が nix store の path に署名する秘密鍵（`nix key generate-secret` の形式）である。
+[`toolchain/module.nix`](../toolchain/module.nix) が主 user 所有の mode `0400` で `/run/secrets/tcs-ocr-release/nix-signing-key` へ配備し、tcs-ocr-beta の `deploy/provenance/release.sh` がこの path を読む。
+対になる公開鍵は tcs-ocr-beta の `deploy/provenance/nix-signing-key.pub` に固定してある。鍵を替えるときは新しい名前（`tcs-ocr-release-2` など）で作り、公開鍵の file を同じ commit で替える。
 
 GitHub の MCP server は、OMP が起動するたびに [`agents/mcp/module.nix`](../agents/mcp/module.nix) の wrapper が account の token file を読む。token を変えた後は、OMP が server を止めてから（5分の idle か `/mcp reload`）新しい値で起動し直す。
 

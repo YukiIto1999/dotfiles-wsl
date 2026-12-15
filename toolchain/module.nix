@@ -12,6 +12,8 @@ let
   aspireCli = pkgs.callPackage ./package/aspire-cli.nix { };
   contextDevKey = "contextdev/api_key";
   contextDevEnrolled = builtins.elem contextDevKey cfg.secrets.paths;
+  tcsOcrReleaseKey = "tcs-ocr-release/nix-signing-key";
+  tcsOcrReleaseEnrolled = builtins.elem tcsOcrReleaseKey cfg.secrets.paths;
   selection = cfg.toolchain.enabledLsp;
   unknownSelection = lib.unique (
     builtins.filter (id: !builtins.hasAttr id cfg.toolchain.lspRegistry) selection
@@ -241,6 +243,11 @@ in
 
   # context-dev-scrape の curl が主 user で直接読む。環境変数と引数へ key を渡さない
   config.sops.secrets.${contextDevKey} = lib.mkIf contextDevEnrolled {
+    owner = cfg.workstation.username;
+  };
+
+  # tcs-ocr-beta の release.sh が主 user で読み、nix copy の secret-key に path で渡す
+  config.sops.secrets.${tcsOcrReleaseKey} = lib.mkIf tcsOcrReleaseEnrolled {
     owner = cfg.workstation.username;
   };
 

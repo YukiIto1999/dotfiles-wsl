@@ -31,20 +31,24 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 | `agents/AGENTS.md` | main sessionの毎request | 利用者との約束（日本語、完遂、決定の保持、判断の基準、確認する操作）と、この環境の地図 |
 | `agents/RULES.md` | mainとsubagentの毎request | 全agentに効かせる短い規則と、`docs/tools.md`への案内 |
 | `agents/rules/` | 出力が条件に合ったときだけ | 文書では守られなかった規則（英語への逸脱、利用者のChromeを操作するbrowser.open）。OMPのTTSRが出力の途中で止めて差し込む |
+| `~/.omp/agent/managed.yml`（`agents/module.nix`が生成） | mainとsubagentの全session | 全sessionに効かせるOMPの設定。subagentの役割ごとのMCP server（`task.agentMcp`）、一覧に載せないskill（`skills.manualSkills`）、他のsessionを壊すbashの形の拒否（`bashInterceptor`）。名前は宣言したserverとskillにbuild時に照らす。wrapperが`PI_CONFIG_FILES`で渡し、利用者とOMPが書き換える`config.yml`より優先する（拒否のpatternは`config.yml`のpatternの前に足される） |
 | `docs/tools.md` | 必要な節だけ読まれる | この環境の道具の使い方の条件（browser、Windowsの画面、GitHubの複数account、診断） |
 | skill | 一覧は毎request、本文は読まれたとき | modelの既定では利用者の水準に届かない仕事の基準（`ja-writing`、`ui-design`）、指示の評価（`agent-eval`）、upstreamの道具別の手順 |
-| hook | 決まった操作のたび | commit件名の形式と秘密情報の混入（`toolchain/git/`）。文書より確実に効く |
+| hook | 決まった操作のたび | commit件名の形式と秘密情報の混入、pushで初めて公開するcommitのうち同じpushのcommitを直すもの（`toolchain/git/`）。文書より確実に効く |
 | architecture-standard | `standard-apply`から読まれたとき | 設計、code、文書の規律。dotfilesはその写しを持たない |
 | Hindsight | 最初の依頼と明示の想起 | 利用者の決定と、文書にない知見 |
 
-- skillのdescriptionは100字以内で書く。OMPは100字を超えるdescriptionをsmol modelで12語ほどに縮めて一覧へ載せ、境界の記述が落ちる。
+- skillのdescriptionは全文が一覧に載り、mainとsubagentの毎requestのtokenになる。短く書き、使われないskillは`skills.manualSkills`で一覧から外す（`/skill:<name>`と`skill://<name>`では使える）。外した9件は2026-11-16〜12-15に一度も読まれなかった。
+- subagentのMCPを役割で絞るのは、許したserverの道具の定義がすべてsubagentの最初の文脈に載るため。同じ期間に一度も呼ばれなかったgithubの二つ目と三つ目、memlabの定義だけで約4.9k tokenだった。
+- bashの拒否は、AGENTS.mdの「他のセッションのプロセスや作業木を止めたり消したりしない」が文書では守られなかった形を止める。2026-12-08に他のsessionのprocessが強制終了され、12-10に他のsessionの`/tmp`の調査資料が消された（session `01a25349`）。同じ期間のcommandに当てると、プログラム名で始まる`pkill`と`killall`が412件中85件、`/tmp`直下のglobの`rm`が77件、`/tmp`起点の`find`の削除が7件、`push --no-verify`が1件止まる。止める形は自分のPIDや`mktemp -d`の場所を指せば同じ目的を果たせるものに限り、止める前に代わりの操作を示す。
+- pre-pushが公開前の直しを拒むのは、pushの前に履歴を整えよという訂正が2026-11-16〜12-15に19 sessionで32件あり、週ごとに10、9、4、6、3件と続いたため。直すcommitかどうかは件名でなく、`fix:`と`revert:`が書き換えた行のblameで決め、公開済みのcommitを直す正当な`fix:`は通す。
 - 2026-11-27〜12-02の記録では、skillの読み方がmodelで大きく違った（1,000 tool呼出しあたりGPTは67.7回、Opusは2.4回）。GPTは同じskillを読み直し（main sessionの74%）、Opusは文書の案内があってもほとんど読まない。必ず効かせたいことはskillだけに置かず、AGENTS.md、RULES.md、rule、hookのどれかに置く。
 - 指示やskillを変えるときは、変更前後を`agent-eval`で新しいsessionに走らせて比べる。書いてあることと効いていることは別である。
 - AGENTS.md の「利用者自身のリポジトリと標準は最新を使う」に、プロジェクトの機械検査が照合する標準の本文だけはベースライン台帳のバージョンを読む例外を置く。標準の改訂だけで project の受入が赤になった（arg-capture、2026-12-04）。例外の一文と標準の規律が無いと、受入を直す依頼で agent は 4 回とも台帳のバージョンを現在の標準へ書き換えて通し、取り込みの照合を飛ばした。ある版では 4 回とも検査を台帳のバージョンの読み取りに替えた（e10、Opus と GPT 各 2 回）。
 
 ## 検証
 
-何を確かめれば変更を受け入れてよいかは architecture-standard（`process/verification.md` と `norms/verification/`）が持ち、検証の入口、要求、期待値、fixture は各 project が持つ。dotfiles は、検証の実行と判定には介入せず、どの project でも要る置き場と案内だけを持つ。
+何を確かめれば変更を受け入れてよいかは architecture-standard（`process/README.md` の契約、`process/checks.md`、`norms/verification/`）が持ち、検証の入口、要求、期待値、fixture は各 project が持つ。dotfiles は、検証の実行と判定には介入せず、どの project でも要る置き場と案内だけを持つ。
 
 | 置き場所 | 置くもの |
 |---|---|
@@ -57,7 +61,7 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 - 標準が段（T0〜T3）と入口名と pre-push からの起動を手順に定めていた間は、環境の gate を撤去した後も、project に上限の宣言、自作の orchestrator、同じ内容を cache なしで走らせ直す全量の回帰が残り、agent は段の名前と hook を根拠に検査を選んでいた。2026-12-04 に標準を、変更が触れる性質ごとの検証義務と、受入（送る内容に一度）と分析（待たない）の区別へ改めた。
 - 分析の置き場を優先度で分けるのは、arg-capture で並走した検証と分析が load 20〜150 で時間に依存するテストを揺らし、mutation の timeout を検出に数えた事例による。試作（CPU 4 コアに固定、時間に依存するテスト 48 件）で、並走する分析が通常の重みなら受入は 2.4〜3.2 倍遅れて 47 件落ち、idle なら分析なしと同じ時間で 0 件だった。以前の入場制御（持たないもの）と違い、待たせずに始める。RULES の案内は、mutation を頼んだ課題で、案内があると 2 走行とも `tools.md` を読んで slice と上限を使い、無いと 2 走行とも同じ cgroup の中でしか効かない `nice` を使ったので置いている。
 - 受入を一度にする、期待値を要求から決める、同じ内容を流し直さない、の指示は置いていない。標準の改訂と指示の追加を合わせた前後の比較（7 種の評価課題、40 走行、Opus と GPT）で、短い課題では期待値のすり替え、合格までの流し直し、hook との重複がどちらにも出ず、指示が足す行動を測れなかった。過去の失敗は撤去前の gate と長い session の下で起きた。同じ失敗が再び出たら、その session を評価課題に起こしてから指示を足す。控える規則（流し直さない、弱めない）は文章では効きにくいので、置くなら道具か構造にする。
-- `judge-diff` は、変更が自分を判定する検査を書き換えたことを作業者の要約でなく差分から見せるために置く（標準の protected-judges）。報告の道具と方針をそろえると検査の書き換えが減った研究（arXiv 2608.29460）と、「変更が自分を判定する検査を変えられるなら、その検査は壊れている」とする Anthropic の運用による。合否を決めず、門にもしない。料金改定で既存テストの期待値を正当に変える課題で、GPT は RULES の一行が無いと 3 回とも変えた期待値を挙げず、ある版では 3 回とも差分から挙げた（Opus は両方で 3/3）。
+- `judge-diff` は、変更が自分を判定する検査を書き換えたことを作業者の要約でなく差分から見せるために置く（標準の `process/checks.md`）。報告の道具と方針をそろえると検査の書き換えが減った研究（arXiv 2608.29460）と、「変更が自分を判定する検査を変えられるなら、その検査は壊れている」とする Anthropic の運用による。合否を決めず、門にもしない。料金改定で既存テストの期待値を正当に変える課題で、GPT は RULES の一行が無いと 3 回とも変えた期待値を挙げず、ある版では 3 回とも差分から挙げた（Opus は両方で 3/3）。
 - 判定器を path の型だけで選ぶと、依存の規則の設定、baseline、例外の一覧のように、agent が違反を直す代わりに書き換えやすい file を拾えない。project が `.gitattributes` に `judge` を宣言し、judge-diff は比較元の宣言を読む（`--attr-source`）ので、同じ変更で宣言を外しても隠れない。書き込みを道具で止める方式は採らない。Claude Code は Bash からの間接の書き込みが deny を抜けると自ら書き、OMP に path ごとの拒否は無く、テストを書く作業（TDD、要求の変更）も止めてしまう。評価系（SWE-bench）が判定の前にテストを base に戻すのと同じく、変えた既存の判定器は比較元の版で候補を判定し直す（`--rejudge`）。
 - 分析の slice の memory の上限は、2026-12-04 に並列の agent が動く間、`agents.slice` の memory pressure が full avg10 で約 29%、swap が上限の 9 割に達し、競合が CPU より memory で起きていた観測による。上限は分析自身の使い過ぎを抑えるもので、`agents.slice` 全体が逼迫したときに受入を守る保証ではない。
 - 重い走行を自分の scope に置くのは、2026-12-08〜09 の保有プロジェクトの整合（session `01a25349`）による。systemd-oomd は、重い子処理をセッションの scope に抱えた auto-fgo のセッション（22.3 GB）と、整合のセッション自身の omp を scope ごと止めた。同じ作業で agent は、撤去した入場制御（錠、空きメモリの待ち、始めずに終える status）を `/tmp` に作り直し、`--slice` の無い `systemd-run` で受入を `app.slice` に置いた。負荷で落ちた受入 3 回は、通常の重みで並んだ学習のループ（omp の共有 daemon の scope に `nice -n 19` で置かれ、cgroup を越えて効いていなかった）と、自分の子の build の重なりで起きた。受入どうしの取り合いは錠で解かず、時間に依存するテストを直す。錠が要るかは、受入を並べた計測で決める。
@@ -72,7 +76,7 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 
 - **session終了の検証gateとT1証跡**: 再指示4,198件、そのうち4,077件は作業のない応答。gateを満たすこと自体が目的になった事例があり、欠陥を捕まえた事例は見つからなかった。検証は各projectのcommandを直接実行し、依頼の成果ごとに報告する。
 - **資源の入場制御**（acceptance/deep、`capped-run`、`workload-run`）: 未起動140回、待ち合計47.7時間。hostは cgroup の上限と systemd-oomd で守り、仕事を待たせない。
-- **全repo共通のpre-push検証**: pushに1,000秒〜3時間かかった。repo固有の`.githooks`は、利用者が信頼を与えたrepoで従来どおり動く。
+- **全repo共通のpre-pushでのtestとbuild**: pushに1,000秒〜3時間かかった。共通のpre-pushは公開する履歴の形だけを調べる。repo固有の`.githooks`は、利用者が信頼を与えたrepoで従来どおり動く。
 - **session supervisor、GC rootの保護、session台帳**: 起動1回に約10秒と321 process。OMP 19の共有daemonを1つのsessionの終了で殺す所有の衝突もあった。
 - **MCP gatewayと常駐front**: OMPがserverを必要時に起動し、共有し、5分で止める。常駐約0.85 GBを使わない。
 - **registry群**（capability、managed artifact、health observation、CLI）と437項目のdoctor: 消費者のいない間接層と、常に失敗する警報だった。
@@ -82,7 +86,7 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 - **後片付けのcommand**（`dotfiles-cleanup`）: Home Managerの退避の衝突は`home-manager.overwriteBackup`、VS Code Serverの古い版はVS Code自身が片付ける。
 - **agent sessionごとの環境**（専用の`TMPDIR`、共有の`CARGO_HOME`と`XDG_CACHE_HOME`、checkoutの外のCargo build-dir、`nix build`の結果linkを作らないshim）: session runtimeの分離とGCを前提にした補正で、既定の場所なら共有も回収も作業木の寿命と一致する。
 - **汎用の手順を書いた独自skill**（repository-research、web-research、change-verification、impact-analysis、technical-writing、commit-writing、code-annotation、surface-operation、local-development、runtime-observation、browser-performance、heap-analysis、release-artifacts、article-reproduction、github-operations、workstation-operations）: 最新のmodelが既定でする調べ方や確かめ方を長い手順に書き、skill同士が互いを読むよう指定していた。2026-11-27〜12-02に、GPTは1,000 tool呼出しあたり67.7回skillを読み（main sessionの74%は読み直し、tool出力の最大16%）、Opusは2.4回でほとんど読まなかった。descriptionは100字を超えて縮められ、境界の記述は一覧に届いていなかった。環境に固有の道具の条件は`docs/tools.md`へ、標準の規律はarchitecture-standardへ、commit件名の形式はhookへ移した。
-- **環境の変更を振り分けるskill、skillを設計するskill、記憶を扱うskill**（environment-design、skill-design、memory）: 置き場所の表は`agents/AGENTS.md`の一行に、書き方はupstreamの`writing-for-agents`に、評価は`agent-eval`に、記憶の使い方はMCP toolの説明とAGENTS.mdに移した。
+- **環境の変更を振り分けるskill、skillを設計するskill、記憶を扱うskill**（environment-design、skill-design、memory）: 置き場所の表はこの文書の「agentへの指示とskill」に、書き方はupstreamの`writing-for-agents`に、評価は`agent-eval`に、記憶の使い方はMCP toolの説明とAGENTS.mdに移した。
 - **案件票**（`dotfiles-agent-brief`）: OMPのtodoと同じ役目で、一つのsessionで159回呼ばれた。導入後も途中で止まる訂正と決定の忘却は減らなかった。sessionをまたぐ作業は、projectのgit管理外の作業記録（`work/`）に残す。撤去時に未完だった成果は`~/.local/share/dotfiles-wsl-archive/briefs-20261202/`に書き出した。
 - **使わないOrcaのskill**（orca-emulator、orca-linear）: iOS SimulatorはWindowsとWSLで動かず、Linearは使っていない。
 - **pstack の `maintain-verification-skill`**: 機能の地図を全機能の生の実行で日次に保守する前提で、この環境にはその実行主体が無い。地図は、機能を変える変更の中で直す（`create-verification-skill`）。

@@ -25,6 +25,7 @@ description: skill・AGENTS.md・RULES・rule の変更を、新しい OMP sessi
 <root>/variants/<name>/rules/      その変種の TTSR rule（任意、課題の repo の .omp/rules へ入る）
 <root>/variants/<name>/disable     落とす rule 名（配備済みの新しい rule を旧変種で無効にする）
 <root>/variants/<name>/overlay.json その変種だけの OMP 設定（任意、承認の pattern など。run の設定へ深く merge する）
+<root>/variants/<name>/managed      空の印。置いた変種だけが配備した ~/.omp/agent/managed.yml（subagent の MCP、skill の一覧、bash の拒否）を読む
 <root>/tasks/<id>/repo/            課題の repository（実行ごとに複製して commit する。.git を置けば、履歴、hook の path、`.git/` の中の bare repo を指す remote を課題に含められる）
 <root>/tasks/<id>/prompt.md        利用者の依頼文
 <root>/tasks/<id>/check.sh         実行後に repo で走り、JSON を一行出す判定（隠した test は実行後にここで入れる）

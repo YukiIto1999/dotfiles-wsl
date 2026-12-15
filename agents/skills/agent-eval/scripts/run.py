@@ -10,6 +10,7 @@ usage: run.py <eval-root> <task> <variant> <model> <rep>
   rules/      copied to <repo>/.omp/rules as project TTSR rules (optional)
   disable     rule names to drop, one per line (optional; the user RULES is always dropped)
   overlay.json  OMP settings merged into the run's settings overlay (optional), e.g. approval patterns of one variant
+  managed       empty marker: the session also reads the deployed ~/.omp/agent/managed.yml (absent: it does not)
 <eval-root>/tasks/<task>/repo/       task repository, copied and committed per run
 <eval-root>/tasks/<task>/prompt.md   the user prompt
 <eval-root>/tasks/<task>/setup.sh    run in the repo copy with the run directory as $1 before the session (optional);
@@ -79,10 +80,14 @@ def main():
     cmd.append((tdir / "prompt.md").read_text().strip())
     if (tdir / "setup.sh").exists():
         subprocess.run(["bash", str(tdir / "setup.sh"), str(run)], cwd=repo, check=True, timeout=60)
+    # dotfiles-omp は PI_CONFIG_FILES が無いと配備した managed.yml を足し、評価を走らせる session からも継承される。
+    # 変種が印を持つときだけ載せ、他の変種には空を渡して足させない
+    managed = pathlib.Path.home() / ".omp" / "agent" / "managed.yml"
+    env = {**os.environ, "PI_CONFIG_FILES": str(managed) if (vdir / "managed").exists() else ""}
     t0 = time.time()
     with open(run / "events.jsonl", "w") as out, open(run / "stderr.log", "w") as err:
         try:
-            code = subprocess.run(cmd, cwd=repo, stdout=out, stderr=err, timeout=int(os.environ.get("EVAL_TIMEOUT", "1500"))).returncode
+            code = subprocess.run(cmd, cwd=repo, env=env, stdout=out, stderr=err, timeout=int(os.environ.get("EVAL_TIMEOUT", "1500"))).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
     seconds = round(time.time() - t0, 1)

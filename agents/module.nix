@@ -35,6 +35,154 @@ let
     builtins.attrNames checkoutSkills
   );
 
+  # 利用者と OMP が書き換える config.yml より優先する OMP の設定。全 session と subagent に効かせる値だけを置き、
+  # 名前は宣言した server と skill に build 時に照らす
+  ompManagedPath = "${ws.homeDir}/.omp/agent/managed.yml";
+  primaryGithub = "github-${cfg.identity.github.primary}";
+  researchServers = [
+    primaryGithub
+    "context7"
+    "deepwiki"
+    "microsoft-learn"
+  ];
+  # pkill と killall の対象がこれらの名前で始まると、他の session が同じ command で動かす process にも一致する
+  sharedPrograms = lib.concatStringsSep "|" [
+    "python[0-9.]*"
+    "pypy3?"
+    "node"
+    "nodejs"
+    "bun"
+    "deno"
+    "npm"
+    "npx"
+    "pnpm"
+    "yarn"
+    "tsx"
+    "ts-node"
+    "tsc"
+    "tsgo"
+    "vite"
+    "esbuild"
+    "vitest"
+    "jest"
+    "pytest"
+    "uvicorn"
+    "gunicorn"
+    "dotnet"
+    "msbuild"
+    "MSBuild[\\w.-]*"
+    "VBCSCompiler"
+    "java"
+    "go"
+    "cargo"
+    "rustc"
+    "ruby"
+    "perl"
+    "php"
+    "nix"
+    "nix-build"
+    "devenv"
+    "direnv"
+    "git"
+    "make"
+    "bash"
+    "sh"
+    "zsh"
+    "ssh"
+    "sleep"
+    "tail"
+    "head"
+    "cat"
+    "find"
+    "xargs"
+    "watch"
+    "timeout"
+    "inotifywait"
+    "rg"
+    "grep"
+    "sed"
+    "awk"
+    "curl"
+    "wget"
+    "systemd-run"
+    "docker"
+    "podman"
+    "postgres"
+    "psql"
+    "redis-server"
+    "chromium[\\w.-]*"
+    "chrome[\\w.-]*"
+    "google-chrome[\\w.-]*"
+    "firefox[\\w.-]*"
+    "qemu[\\w.-]*"
+    "omp"
+    "agy"
+  ];
+  ompManaged = {
+    # subagent の最初の文脈には、許した MCP server の道具の定義がすべて載る。役割で使う server に絞る
+    # （2026-12 の呼出しは github の二つ目と三つ目と memlab が 0 回で、その定義だけで約 4.9k token）
+    task.agentMcp = {
+      task = researchServers ++ [
+        "chrome-devtools"
+        "memory"
+        "binlog"
+      ];
+      implementer = researchServers ++ [ "binlog" ];
+      reviewer = researchServers;
+      scout = researchServers ++ [
+        "chrome-devtools"
+        "memory"
+      ];
+      sonic = [ primaryGithub ];
+    };
+    # 2026-11-16〜12-15 に一度も読まれなかった skill は一覧から外す。/skill:<name> と skill://<name> では使える
+    skills.manualSkills = [
+      "a11y-debugging"
+      "debug-optimize-lcp"
+      "domain-modeling"
+      "grilling"
+      "microbenchmarking"
+      "msbuild"
+      "nuget-trusted-publishing"
+      "orca-emulator-android"
+      "prototype"
+    ];
+    # 他の session の process と file を壊す操作を止める。config.yml の pattern より前に置かれる。
+    # 2026-11-16〜12-15 の command に当てると、止まるのは pkill と killall 85 件（412 件中）、/tmp の rm 77 件、find 7 件、push 1 件
+    bashInterceptor = {
+      enabled = true;
+      patterns = [
+        {
+          pattern = ''^\s*(?:sudo\s+)?(?:pkill|killall)(?:\s+-{1,2}[A-Za-z0-9][\w-]*(?:=\S+)?)*\s+['"]?\^?(?:/nix/store/(?:\S*?/|\.\*))?(?:${sharedPrograms})(?=[\s'"]|$)(?!\s+/)'';
+          tool = "bash";
+          message = "プログラム名で始まる pkill と killall は、他のセッションが動かす同じコマンドも止めます。自分が起動したプロセスの PID を kill するか、proc://<id>/kill か o2ctl services stop <name> を使ってください。";
+        }
+        {
+          pattern = ''^\s*(?:sudo\s+)?rm\s+(?:[^|;&]*\s)?['"]?/tmp(?:/?(?=[\s'"]|$)|/[^/\s'"]*[*?\[])'';
+          tool = "bash";
+          message = "/tmp 直下の glob と /tmp そのものの削除は、他のセッションのファイルも消します。mktemp -d で作った自分のディレクトリを使い、そのパスを指定して消してください。";
+        }
+        {
+          pattern = ''^\s*(?:sudo\s+)?find\s+(?:-[HLP]\s+)?['"]?/tmp/?['"]?(?=\s|$)(?=.*\s-(?:delete|exec(?:dir)?\s+rm)(?:\s|$))'';
+          tool = "bash";
+          message = "/tmp を起点にした find の削除は、他のセッションのファイルも消します。mktemp -d で作った自分のディレクトリを使い、そのパスを指定して消してください。";
+        }
+        {
+          pattern = ''^\s*git\s+(?:-[Cc]\s+\S+\s+)*push\s(?:.*\s)?--no-verify(?:\s|$)'';
+          tool = "bash";
+          message = "--no-verify は pre-push の検査を飛ばします。拒否の理由を直してから push してください。";
+        }
+      ];
+    };
+  };
+  ompManagedConfig = (pkgs.formats.yaml { }).generate "omp-managed.yml" ompManaged;
+  undeclaredServers = lib.filter (server: !(cfg.agents.mcpServers ? ${server})) (
+    lib.unique (lib.concatLists (builtins.attrValues ompManaged.task.agentMcp))
+  );
+  unknownManualSkills = lib.filter (
+    name: !(checkoutSkills ? ${name} || upstreamSkills ? ${name})
+  ) ompManaged.skills.manualSkills;
+
   profileDirectory = "${ws.homeDir}/.local/state/nix/profiles";
   ompProfile = "${profileDirectory}/omp";
   agyProfile = "${profileDirectory}/agy";
@@ -63,6 +211,10 @@ let
     package=''${package%/bin/omp}
     # package の wrapper が設定していた値。版の更新は dotfiles-omp-update が行う
     export PI_SKIP_VERSION_CHECK=1
+    # 呼び出し側が PI_CONFIG_FILES を置いたとき（空を含む）は、管理する設定を足さずにその指定に従う
+    if [ -z "''${PI_CONFIG_FILES+set}" ] && [ -f ${lib.escapeShellArg ompManagedPath} ]; then
+      export PI_CONFIG_FILES=${lib.escapeShellArg ompManagedPath}
+    fi
     if [ -x "$package/lib/omp/omp" ]; then
       exec "$package/lib/omp/omp" "$@"
     fi
@@ -236,6 +388,14 @@ in
         assertion = duplicateSkills == [ ];
         message = "Skill IDs must be unique across local, upstream and standard Skills: ${lib.concatStringsSep ", " duplicateSkills}";
       }
+      {
+        assertion = undeclaredServers == [ ];
+        message = "task.agentMcp names undeclared MCP servers: ${lib.concatStringsSep ", " undeclaredServers}";
+      }
+      {
+        assertion = unknownManualSkills == [ ];
+        message = "skills.manualSkills names undeployed Skills: ${lib.concatStringsSep ", " unknownManualSkills}";
+      }
     ];
 
     home-manager.users.${ws.username} =
@@ -265,6 +425,7 @@ in
           ".omp/agent/rules".source = link (checkoutPath "rules");
           ".omp/agent/agents/implementer.md".source = link (checkoutPath "subagents/implementer.md");
           ".omp/agent/mcp.json".source = mcpConfig;
+          ".omp/agent/managed.yml".source = ompManagedConfig;
           # omp は hook directory の中の symlink を読み込まない。Home Manager は file ごとに symlink を張るため、
           # directory ごと配備し、その中を実 file にする
           ".omp/agent/hooks/pre".source = hookDirectory;

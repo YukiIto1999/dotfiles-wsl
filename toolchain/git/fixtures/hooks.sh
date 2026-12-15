@@ -207,6 +207,45 @@ grep -qx 'hook=pre-push' "$marker" || fail 'repository pre-push did not run'
 grep -qx "arg=$remote" "$marker" || fail 'repository pre-push lost the remote URL'
 grep -qxF "$expected_stdin" "$marker" || fail 'repository pre-push did not receive the ref list'
 
+# 同じ push で公開する commit を直す fix: は、元の commit へ畳むまで公開させない。
+printf 'rate = 1\n' >"$repo/rate.txt"
+git -C "$repo" add rate.txt
+git -C "$repo" commit -q -m 'feat: 率の追加'
+printf 'rate = 10\n' >"$repo/rate.txt"
+git -C "$repo" commit -q -am 'fix: 率の修正'
+published=$(git -C "$remote" rev-parse main)
+if git -C "$repo" push -q origin main 2>push-output; then
+  fail 'pre-push accepted a fix: of a commit in the same push'
+fi
+test "$(git -C "$remote" rev-parse main)" = "$published" || fail 'the rejected push updated the remote'
+grep -qF 'fix: 率の修正' push-output || fail 'pre-push did not name the fixing commit'
+grep -qF 'feat: 率の追加' push-output || fail 'pre-push did not name the fixed commit'
+
+# 拒否が示す畳み方は、そのまま実行して通る。
+recipe=$(sed -n 's/^    畳む: //p' push-output)
+(cd "$repo" && eval "$recipe") || fail "the fold recipe failed: $recipe"
+test "$(git -C "$repo" log -1 --format=%s)" = 'feat: 率の追加' || fail 'the fold recipe left the fix as its own commit'
+grep -qx 'rate = 10' "$repo/rate.txt" || fail 'the fold recipe lost the fix'
+git -C "$repo" push -q origin main 2>push-output || fail "pre-push rejected the folded history: $(cat push-output)"
+
+# 公開済みの commit を直す fix: は、そのまま公開できる。
+printf 'rate = 20\n' >"$repo/rate.txt"
+git -C "$repo" commit -q -am 'fix: 率の再修正'
+git -C "$repo" push -q origin main 2>push-output || fail "pre-push rejected a fix: of a published commit: $(cat push-output)"
+
+# 新しい branch でも、畳まれていない autosquash の印は公開させない。
+git -C "$repo" checkout -q -b fold-check
+printf 'draft\n' >"$repo/draft.txt"
+git -C "$repo" add draft.txt
+git -C "$repo" commit -q -m 'feat: 下書きの追加'
+printf 'final\n' >"$repo/draft.txt"
+git -C "$repo" commit -q -a --fixup=HEAD || fail 'commit-msg rejected a fixup! commit made by git commit --fixup'
+if git -C "$repo" push -q origin fold-check 2>push-output; then
+  fail 'pre-push accepted an unfolded fixup! commit'
+fi
+grep -qF 'fixup! feat: 下書きの追加' push-output || fail 'pre-push did not name the fixup! commit'
+git -C "$repo" checkout -q main
+
 # dotfiles が検査を持たない hook でも、repository の hook は走る。
 rm -f "$marker"
 write_repo_hook post-checkout

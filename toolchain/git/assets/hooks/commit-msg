@@ -60,7 +60,13 @@ main() {
     reject "subject 1 行だけを書く。"
   fi
 
-  local -r subject="${body[0]}"
+  # git commit --fixup が作る「fixup! <元の件名>」は rebase --autosquash で元の commit へ畳む印で、
+  # 畳まれないまま公開されないことは pre-push が確かめる。件名の検査は印を除いた元の件名へ行う。
+  local subject="${body[0]}"
+  while [[ "$subject" == 'fixup! '* ]]; do
+    subject="${subject#fixup! }"
+  done
+  readonly subject
   if (( ${#subject} > 50 )); then
     reject "50 文字以内にする。"
   fi

@@ -47,6 +47,7 @@ let
   globalChecks = {
     pre-commit = mkScript "git-global-pre-commit" (builtins.readFile ./assets/hooks/pre-commit);
     commit-msg = mkScript "git-global-commit-msg" (builtins.readFile ./assets/hooks/commit-msg);
+    pre-push = mkScript "git-global-pre-push" (builtins.readFile ./assets/hooks/pre-push);
   };
 
   dispatcher =

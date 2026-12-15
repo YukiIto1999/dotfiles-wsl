@@ -39,7 +39,6 @@
 - 利用者は複数のセッションを並行して動かしている。他のセッションのプロセスや作業木を止めたり消したりせず、他のセッションのターミナルへ入力しない（`orca terminal send` を含む）。セッションをまたぐ受け渡しはファイルに書き、場所を伝える。
 - 自分が起動したサーバー、作業木、一時ファイル、コンテナは自分で片付ける。
 - モデル、provider、fallback、advisor の設定は利用者の承認なく変えない。
-- 道具の機能を狭めない。ラッパーや skill は使い方を案内するもので、使える操作を制限するものではない。
 
 ## 確認してから行う操作
 
@@ -49,11 +48,10 @@
 
 ## この環境
 
-- 開発機は `~/environment/dotfiles-wsl`（NixOS-WSL と Home Manager の flake）が宣言する。設定はそこで変えて `dotfiles-rebuild` で適用し、`~/.omp/agent` などの生成物は直接編集しない。不調は `dotfiles-doctor` から調べる。
+- 開発機は `~/environment/dotfiles-wsl`（NixOS-WSL と Home Manager の flake）が宣言する。設定はそこで変えて（置き場所はその `docs/design.md`）`dotfiles-rebuild` で適用し、`~/.omp/agent` などの生成物は直接編集しない。不調は `dotfiles-doctor` から調べる。
 - 開発ツールはプロジェクトの devShell（`devenv shell -- …`、`nix develop`）から使い、グローバルにインストールしない。
 - 秘密情報は sops（dotfiles-wsl の `secrets/sops/assets/secrets.json`）に置き、平文で書かない。
 - コミットの件名は `<type>: <日本語の要約>` の一行（50 字以内、体言止め、本文なし）で、変更の対象と変化を一つだけ書く。グローバルの commit-msg フックが形式を検査し、拒否理由に直し方を示す。
 - 設計標準 architecture-standard の正本は `~/environment/architecture-standard` で、常に現在の本文を使う。プロジェクトが標準への準拠を定めるときと利用者が標準を指定したときに、`standard-apply` から読む。
 - 過去の決定と知見は Hindsight（MCP `memory`）にあり、セッションの最初の依頼に関係する記憶が自動で添えられる。記憶は手掛かりであり、使う前に現在のソースで確かめる。
 - 人に読ませる日本語（文書、記事、メールやチャットの文面、台詞や物語）を書くときは `ja-writing`、画面の構成、操作、見た目、文言を設計・実装・評価するときは `ui-design` を読む。
-- 環境への変更の置き場所: 利用者の方針は dotfiles-wsl の `agents/AGENTS.md`、全エージェントに効かせる短い規則は `agents/RULES.md`、出力に応じて差し込む規則は `agents/rules/`、skill は `agents/skills/`、道具は `toolchain/`、道具の使い方は `docs/tools.md`。設計の規律は architecture-standard、プロジェクトの決定はそのプロジェクトの文書、それ以外の知見は記憶へ置く。

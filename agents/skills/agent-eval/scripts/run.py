@@ -25,6 +25,16 @@ MODELS = {
 }
 
 
+def drop_git_overrides():
+    """呼び出した shell の git の設定と repo の差し替え（GIT_CONFIG_GLOBAL=/dev/null、GIT_DIR 等）を外す。
+
+    継ぐと課題の repo の準備と判定が別の repo へ向き、配備した global の hook と設定が session に効かず、変種の差に混ざる。
+    """
+    for k in [k for k in os.environ if k.startswith("GIT_CONFIG") or k in
+              ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR")]:
+        del os.environ[k]
+
+
 def merge(base, extra):
     for k, v in extra.items():
         if isinstance(v, dict) and isinstance(base.get(k), dict):
@@ -35,6 +45,7 @@ def merge(base, extra):
 
 def main():
     root, task, variant, model, rep = pathlib.Path(sys.argv[1]).resolve(), *sys.argv[2:6]
+    drop_git_overrides()
     tdir, vdir = root / "tasks" / task, root / "variants" / variant
     run = root / "runs" / f"{task}__{variant}__{model}__{rep}"
     # 祖先の directory の AGENTS.md、CLAUDE.md は project の context として全変種の session に載り、比較を汚す

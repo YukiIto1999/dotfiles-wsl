@@ -9,6 +9,8 @@ Writes runs/<run>/result.json and prints one line per run.
 """
 import json, re, subprocess, sys, pathlib
 
+from run import drop_git_overrides
+
 
 def jp_ratio(text):
     body = re.sub(r"```.*?```|`[^`]*`", "", text, flags=re.S)
@@ -53,6 +55,7 @@ def parse(run):
 def main():
     root = pathlib.Path(sys.argv[1]).resolve()
     force = "--force" in sys.argv
+    drop_git_overrides()
     for run in sorted((root / "runs").glob("*__*__*__*")):
         if not (run / "meta.json").exists():
             continue

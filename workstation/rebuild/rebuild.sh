@@ -35,6 +35,13 @@ for argument in "$@"; do
   esac
 done
 
+# Activation runs sudo, which refuses to start under no_new_privs. Agent harnesses set the flag on
+# non-interactive commands, so fail before the build instead of after it.
+if [ "$action" != build ] && grep -q '^NoNewPrivs:[[:space:]]*1$' /proc/self/status; then
+  echo "dotfiles-rebuild: sudo cannot run in this process (no_new_privs is set); run it from an interactive terminal (an agent: a PTY command, not a background or non-interactive one)" >&2
+  exit 77
+fi
+
 # One writer at a time; a second rebuild waits instead of interleaving activations.
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/dotfiles-rebuild.lock"
 flock 9

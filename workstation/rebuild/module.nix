@@ -17,6 +17,7 @@ let
       coreutils
       diffutils
       git
+      gnugrep
       nix
       util-linux
     ];

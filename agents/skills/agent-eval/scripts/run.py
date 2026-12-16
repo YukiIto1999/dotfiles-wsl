@@ -84,7 +84,8 @@ def main():
     if (vdir / "overlay.json").exists():
         merge(overlay, json.loads((vdir / "overlay.json").read_text()))
     (run / "overlay.yml").write_text(json.dumps(overlay, ensure_ascii=False))
-    cmd = ["omp", "-p", "--mode", "json", "--no-session", "--config", str(run / "overlay.yml"), *MODELS[model]]
+    # session を run の中に保存する。--no-session では eval の commit の journal が無く、commit が毎回失敗して手順が増える
+    cmd = ["omp", "-p", "--mode", "json", "--session-dir", str(run / "session"), "--config", str(run / "overlay.yml"), *MODELS[model]]
     append = vdir / "append.md"
     if append.exists() and append.read_text().strip():
         cmd += ["--append-system-prompt", str(append)]

@@ -191,6 +191,10 @@
         harvest =
           runCheck "harvest" [ pkgs.git ]
             "${pkgs.python3}/bin/python ${./knowledge/harvest/harvest_test.py} ${./knowledge/harvest/package} ${./knowledge/journal/package} ${lib.getExe memoryRuntime}";
+        # 一時の repository で judge-diff を走らせ、formatter の折り返しと文書を候補にせず、消えた assertion を挙げることを確かめる
+        judge-diff =
+          runCheck "judge-diff" [ pkgs.git ]
+            "${pkgs.python3}/bin/python ${./toolchain/package/judge-diff/judge_diff_test.py} ${./toolchain/package/judge-diff/judge_diff.py}";
       };
 
       devShells.${system} = {

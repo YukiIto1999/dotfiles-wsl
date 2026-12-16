@@ -1,40 +1,30 @@
-"""統合先からの差分で、変わった判定器（テスト、期待値、snapshot、検査の規則と設定）の候補と、検査の抑止を挙げる。
+"""作業を始める前のコミットからの差分で、変わった判定器（テスト、期待値、snapshot、検査の規則と設定）の候補と、検査の抑止を挙げる。
 
 受入の報告で「同じ変更の中で変えた判定器」を作業者の要約でなく差分から挙げるための道具。
-合否は決めない。終了 status は、比較元や worktree を用意できないときだけ 0 以外になる。
+出力は agent の context に入るので、候補と抑止だけを短く出す。
+合否は決めない。終了 status は、引数が誤っているか比較元を用意できないときだけ 0 以外になる。
 """
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 
-USAGE = """usage: judge-diff [--rejudge DIR] [BASE]
+USAGE = """usage: judge-diff [BASE]
 
-BASE（統合先の branch か作業の起点）からの差分（未 commit と未追跡を含む）で、変わった判定器の候補と、
-足した検査の抑止（eslint-disable、#[allow]、#pragma warning disable など）を挙げる。合否は決めない。
-BASE を省くと、origin/HEAD、origin/main、origin/master、upstream の順に、最初に見つかったものとの merge-base を使う。
-どれも無ければ HEAD を比較元にし、未 commit の変更だけを見たと表示する。
-
-判定器は、比較元の版の .gitattributes で `judge` の属性を持つ path と、テスト、snapshot、検査の規則や設定の path の型で決める。
-比較元で `-judge` と宣言した path は型に当たっても判定器にしない。同じ変更で宣言を外しても、比較元の宣言で判定する。
-製品の file の中で消えた assertion（Rust の #[cfg(test)] など）も別に挙げる。
-
---rejudge DIR: repository の外の新しい DIR に git worktree を作り、候補（HEAD と未 commit の変更と未追跡の file）を置いたうえで、
-比較元に既にあったテスト、snapshot、宣言した判定器のうち変えたものと消したものを比較元の内容に戻す（改名は新しい path に旧い内容を書く）。
-そこで project の検査を走らせると、落ちた項目が「期待値を変えた箇所」になる。旧い判定器の合格は求めない。
-検査の設定の候補と製品の file の中のテストは戻さないので、差分で確かめる。終わったら `git worktree remove --force DIR` で消す。
+BASE からの差分（commit 済み、未 commit、未追跡）で、変えた判定器の候補と、消えた assertion、弱める指定、
+足した検査の抑止を挙げる。合否は決めない。ふつうは BASE に作業を始める前のコミットを渡す。
+BASE を省くと origin/HEAD、origin/main、origin/master、upstream の順に最初に見つかったものとの merge-base を使う。
+判定器は、比較元の .gitattributes で judge を持つ path と、テスト、snapshot、検査の設定の path の型で選ぶ。
+比較元で -judge の path と、README、*.md、docs/ などの文書は、judge を宣言しない限り候補にしない。
+空白と改行だけを変えた行（formatter の折り返しや字下げ）は変更に数えない。
 """
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 READ_LIMIT = 2 * 1024 * 1024
-TEST_PATH = re.compile(
-    r"(^|/)(tests?|specs?|__tests__|__snapshots__|e2e|conformance|testdata|fixtures)/"
-    r"|\.(test|spec)\.[cm]?[jt]sx?$"
-    r"|(^|/)test_[^/]*\.py$|_test\.(py|go|rs)$"
-    r"|Tests?\.cs$|\.feature$"
-)
+REFLOW_SPAN = 8
+TEST_FILE = r"\.(test|spec)\.[cm]?[jt]sx?$|(^|/)test_[^/]*\.py$|_test\.(py|go|rs)$|Tests?\.cs$|\.feature$"
+TEST_PATH = re.compile(r"(^|/)(tests?|specs?|__tests__|__snapshots__|e2e|conformance|testdata|fixtures)/|" + TEST_FILE)
 SNAPSHOT_PATH = re.compile(r"\.snap$|__snapshots__/|-snapshots/|\.approved\.|\.received\.|\.verified\.")
 CONFIG_PATH = re.compile(
     r"(^|/)(playwright|vitest|jest|vite|stryker|mutator)\.config\.[cm]?[jt]s$|(^|/)stryker\.conf\.json$"
@@ -46,6 +36,13 @@ CONFIG_PATH = re.compile(
     r"|(^|/)tsconfig[^/]*\.json$|(^|/)(nx|project)\.json$"
     r"|baseline[^/]*\.(json|ya?ml|txt|toml)$|known-violations[^/]*\.json$"
 )
+# 文書。docs/ の下でもテストの file 名を持つものは文書にしない
+PROSE_PATH = re.compile(
+    r"(^|/)(README|CHANGELOG|CHANGES|HISTORY|NEWS|LICEN[CS]E|COPYING|NOTICE|AUTHORS|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)([.-][^/]*)?$"
+    r"|\.(md|mdx|markdown|rst|adoc|asciidoc)$"
+)
+DOCS_TREE = re.compile(r"(^|/)docs?/")
+TEST_FILE_PATH = re.compile(TEST_FILE)
 ASSERTION = re.compile(
     r"\bexpect\s*\(|\bassert\w*\s*[!(]|^\s*assert\s|\bAssert\.|\.should\b|\bto(Be|Equal|Match|Have|Contain|Throw)\w*\s*\("
     r"|\bThen\b|\bverify\s*\("
@@ -62,7 +59,7 @@ SUPPRESSION = re.compile(
     r"|^\s*#!?\[(allow|expect)\(|^\s*#!?\[cfg_attr\(.*\b(allow|expect)\(|#\[mutants::skip\]|^\s*#pragma\s+warning\s+disable"
     r"|\[(assembly:\s*)?(SuppressMessage|ExcludeFromCodeCoverage)\b"
 )
-RESTORABLE = {"テスト", "snapshot", "宣言した判定器"}
+WHITESPACE = re.compile(r"\s+")
 STATES = {"A": "追加", "D": "削除", "?": "未追跡", "R": "改名", "C": "複製"}
 
 
@@ -83,20 +80,25 @@ def has_head():
 
 
 def choose_base(refs):
-    """(比較元, 説明) を返す。"""
+    """(比較元, 表示) を返す。"""
     if not has_head():
-        return EMPTY_TREE, "まだ commit が無いので、空の tree から"
+        return EMPTY_TREE, "空の tree"
     candidates = refs or ["origin/HEAD", "origin/main", "origin/master", "@{upstream}"]
     for ref in candidates:
-        if git("rev-parse", "--verify", "-q", ref, check=False).returncode != 0:
+        resolved = git("rev-parse", "--verify", "-q", f"{ref}^{{commit}}", check=False)
+        if resolved.returncode != 0:
             if refs:
                 raise GitError(f"比較元 {ref} が見つからない")
             continue
         base = git("merge-base", "HEAD", ref, check=False)
         if base.returncode != 0:
-            raise GitError(f"{ref} と HEAD の履歴がつながらない。統合先か作業の起点を引数で渡す")
-        return base.stdout.strip(), f"{ref} との merge-base"
-    return "HEAD", "統合先の branch が見つからないので HEAD（未 commit の変更だけ）。commit 済みの変更も見るなら統合先か作業の起点を引数で渡す"
+            raise GitError(f"{ref} と HEAD の履歴がつながらない。作業を始める前のコミットを引数で渡す")
+        base = base.stdout.strip()
+        short = git("rev-parse", "--short", base).stdout.strip()
+        if refs and base == resolved.stdout.strip():
+            return base, short
+        return base, f"{short}、{ref} との merge-base"
+    return "HEAD", "HEAD、統合先が無いので未 commit の変更だけ"
 
 
 def changed_paths(base):
@@ -129,9 +131,15 @@ def judge_attrs(paths, source):
     return {fields[i]: fields[i + 2] for i in range(0, len(fields) - 2, 3)}
 
 
+def is_prose(path):
+    return bool(PROSE_PATH.search(path)) or (bool(DOCS_TREE.search(path)) and not TEST_FILE_PATH.search(path))
+
+
 def heuristic_kind(path):
     if SNAPSHOT_PATH.search(path):
         return "snapshot"
+    if is_prose(path):
+        return None
     if CONFIG_PATH.search(path):
         return "検査の設定の候補"
     if TEST_PATH.search(path):
@@ -140,7 +148,10 @@ def heuristic_kind(path):
 
 
 def classify(changes, base):
-    """判定器と判定した変更に種類を付けて返す。比較元の宣言を優先し、同じ変更で外した宣言では外さない。"""
+    """[(状態, 旧 path, 新 path, 種類, 文書か)] を返す。種類は判定器でなければ None。
+
+    比較元の宣言を優先し、同じ変更で外した宣言では外さない。judge を宣言した文書は判定器にする。
+    """
     paths = sorted({p for _, old, new in changes for p in (old, new) if p})
     at_base = judge_attrs(paths, base) if base != EMPTY_TREE else {}
     at_head = judge_attrs(paths, None)
@@ -158,25 +169,58 @@ def classify(changes, base):
     out = []
     for status, old, new in changes:
         label = kind(new) or (kind(old) if old else None)
-        out.append((status, old, new, label))
+        out.append((status, old, new, label, is_prose(new)))
     return out
 
 
 def hunk_lines(base, paths):
-    """差分の (追加行, 削除行) を (行番号, 本文) の list で返す。"""
-    added, removed, new_line, in_hunk = [], [], 0, False
+    """差分の (追加行, 削除行) を (行番号, 本文) の list で返す。追加行は新しい版の、削除行は比較元の行番号。"""
+    added, removed, new_line, old_line, in_hunk = [], [], 0, 0, False
     for line in git("diff", "--no-color", "--unified=0", "-M", base, "--", *paths).stdout.splitlines():
         if line.startswith("@@"):
-            m = re.search(r"\+(\d+)", line)
-            new_line, in_hunk = (int(m.group(1)) if m else 0), True
+            m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", line)
+            old_line, new_line = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+            in_hunk = True
         elif line.startswith("diff --git"):
             in_hunk = False
         elif in_hunk and line.startswith("+"):
             added.append((new_line, line[1:]))
             new_line += 1
         elif in_hunk and line.startswith("-"):
-            removed.append((new_line, line[1:]))
+            removed.append((old_line, line[1:]))
+            old_line += 1
     return added, removed
+
+
+def spans(lines):
+    """連続する REFLOW_SPAN 行までの区間を (始め, 終わり, 空白を除いて続けた本文) で、始めごとに短い順に返す。"""
+    for i in range(len(lines)):
+        joined = ""
+        for j in range(i, min(i + REFLOW_SPAN, len(lines))):
+            if j > i and lines[j][0] != lines[j - 1][0] + 1:
+                break
+            joined += WHITESPACE.sub("", lines[j][1])
+            if joined:
+                yield i, j + 1, joined
+
+
+def drop_reflowed(added, removed):
+    """削除行の区間と追加行の区間が空白と改行を除いて一致すれば、formatter の折り返しや字下げとみなして両方から除く。"""
+    if not added or not removed:
+        return added, removed
+    index = {}
+    for i, j, text in spans(added):
+        index.setdefault(text, []).append((i, j))
+    free_added, free_removed = [True] * len(added), [True] * len(removed)
+    for i, j, text in spans(removed):
+        if not all(free_removed[i:j]):
+            continue
+        for k, m in index.get(text, ()):
+            if all(free_added[k:m]):
+                free_removed[i:j] = [False] * (j - i)
+                free_added[k:m] = [False] * (m - k)
+                break
+    return [a for a, free in zip(added, free_added) if free], [r for r, free in zip(removed, free_removed) if free]
 
 
 def file_lines(path):
@@ -201,124 +245,59 @@ def local_override():
         return None
 
 
-def rejudge(directory, base, judged):
-    """候補を置いた worktree を作り、比較元に既にあった判定器の変更と削除を比較元の内容に戻す。
-
-    戻すのはテスト、snapshot、宣言した判定器だけ。改名は新しい path に比較元の内容を書く。(戻した path, 戻さなかった path) を返す。
-    """
-    targets = [(status, old, new) for status, old, new, label in judged if label in RESTORABLE and status in "MDRT"]
-    skipped = sorted(new for status, old, new, label in judged if label and label not in RESTORABLE and status in "MDRT")
-    if not targets:
-        return [], skipped
-    top = os.getcwd()
-    if os.path.commonpath([top, directory]) == top:
-        raise GitError(f"{directory} は repository の中にある。repository の外の新しい path を渡す")
-    if os.path.exists(directory):
-        raise GitError(f"{directory} が既にある。新しい path を渡す")
-    untracked = [p for p in git("ls-files", "-z", "--others", "--exclude-standard").stdout.split("\0") if p]
-    patch = subprocess.run(["git", "diff", "--binary", "HEAD"], capture_output=True, check=True).stdout
-    git("worktree", "add", "--detach", directory, "HEAD")
-    try:
-        if patch:
-            subprocess.run(["git", "-C", directory, "apply", "--whitespace=nowarn"], input=patch, check=True)
-        for path in untracked:
-            target = os.path.join(directory, path)
-            os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
-            shutil.copy2(path, target, follow_symlinks=False)
-        restored = []
-        for status, old, new in targets:
-            if status == "R":
-                content = subprocess.run(["git", "show", f"{base}:{old}"], capture_output=True, check=True).stdout
-                with open(os.path.join(directory, new), "wb") as f:
-                    f.write(content)
-                restored.append(f"{new}（比較元の {old} の内容）")
-            else:
-                git("-C", directory, "checkout", base, "--", new)
-                restored.append(new)
-    except (GitError, subprocess.CalledProcessError, OSError):
-        git("worktree", "remove", "--force", directory, check=False)
-        raise
-    return restored, skipped
+def lost_lines(lost):
+    return [f"    消えた assertion: {text.strip()[:160]}" for text in lost[:5]]
 
 
 def main(argv):
     if argv and argv[0] in ("-h", "--help"):
         print(USAGE, end="")
         return 0
-    directory = None
-    if argv and argv[0] == "--rejudge":
-        if len(argv) < 2:
-            print(USAGE, end="", file=sys.stderr)
-            return 2
-        directory, argv = os.path.abspath(argv[1]), argv[2:]
+    if len(argv) > 1 or (argv and argv[0].startswith("-")):
+        print(USAGE, end="", file=sys.stderr)
+        return 2
     try:
         os.chdir(git("rev-parse", "--show-toplevel").stdout.strip())
-        base, how = choose_base(argv[:1])
+        base, shown = choose_base(argv)
         changes = changed_paths(base)
         judged = classify(changes, base)
     except GitError as error:
         print(f"judge-diff: {error}", file=sys.stderr)
         return 2
 
-    judges = [j for j in judged if j[3]]
-    print(f"比較元: {base}（{how}）  差分: {len(changes)} ファイル  変えた判定器の候補: {len(judges)} ファイル")
-    unread, suppressions, mixed, existing = [], [], [], 0
-    for status, old, new, label in sorted(judged, key=lambda j: j[2]):
+    judges, mixed, suppressions = [], [], []
+    for status, old, new, label, prose in sorted(judged, key=lambda j: j[2]):
         name = f"{old} → {new}" if old else new
         if status == "?":
             lines = file_lines(new)
             if lines is None:
                 if label:
-                    unread.append(new)
-                    print(f"- [{label}] {name}（未追跡、内容は読んでいない）")
+                    judges.append(f"- [{label}] {name}（未追跡、内容は読んでいない）")
                 continue
             added, removed = lines, []
         elif status == "D":
             added, removed = [], hunk_lines(base, [new])[1]
         else:
-            added, removed = hunk_lines(base, [p for p in (old, new) if p])
-        suppressions += [(new, number, text) for number, text in added if SUPPRESSION.search(text)]
+            added, removed = drop_reflowed(*hunk_lines(base, [p for p in (old, new) if p]))
+            if status == "M" and not added and not removed:
+                continue
+        suppressions += [f"- [検査の抑止] {new}:{number}: {text.strip()[:160]}" for number, text in added if SUPPRESSION.search(text)]
         lost = [text for _, text in removed if ASSERTION.search(text)]
-        gained = [text for _, text in added if ASSERTION.search(text)]
+        gained = sum(1 for _, text in added if ASSERTION.search(text))
         if not label:
-            if lost:
-                mixed.append((new, len(gained), lost))
+            if lost and not prose:
+                mixed += [f"- [製品の file の中の判定] {new}（assertion +{gained} -{len(lost)}）", *lost_lines(lost)]
             continue
-        existing += label in RESTORABLE and status in "MDRT"
-        print(f"- [{label}] {name}（{STATES.get(status, '変更')}、+{len(added)} -{len(removed)}、assertion +{len(gained)} -{len(lost)}）")
-        for number, text in added:
-            if WEAKENING.search(text):
-                print(f"    弱める指定 {new}:{number}: {text.strip()[:160]}")
-        for text in lost[:5]:
-            print(f"    消えた assertion: {text.strip()[:160]}")
-    for path, gained, lost in mixed:
-        print(f"- [製品の file の中の判定] {path}（assertion +{gained} -{len(lost)}。同じ file のテストは --rejudge で戻さない）")
-        for text in lost[:5]:
-            print(f"    消えた assertion: {text.strip()[:160]}")
-    for path, number, text in suppressions:
-        print(f"- [検査の抑止] {path}:{number}: {text.strip()[:160]}")
-    print("判定器は比較元の .gitattributes の judge 属性と path の型で選んだ候補。package.json の script や flake の checks のような検査の入口は、宣言しない限りここに出ない。")
+        judges.append(f"- [{label}] {name}（{STATES.get(status, '変更')}、+{len(added)} -{len(removed)}、assertion +{gained} -{len(lost)}）")
+        judges += [f"    弱める指定 {new}:{number}: {text.strip()[:160]}" for number, text in added if WEAKENING.search(text)]
+        judges += lost_lines(lost)
+
     override = local_override()
-    if override:
-        print(f"注意: {override} が judge を書いている。この file は版管理の宣言より強く、宣言した判定器を外せる。")
-    if unread:
-        print(f"内容を読んでいないファイル（バイナリか {READ_LIMIT // 1024 // 1024} MB 超）: {len(unread)} 件")
-    if existing and base != EMPTY_TREE and directory is None:
-        print(f"比較元に既にあった判定器を {existing} ファイル変えた。比較元の判定器で候補を判定するには: judge-diff --rejudge <repository の外の新しい dir> {argv[0] if argv else ''}".rstrip())
-    if directory:
-        try:
-            restored, skipped = rejudge(directory, base, judged)
-        except (GitError, subprocess.CalledProcessError, OSError) as error:
-            print(f"judge-diff: worktree を用意できない: {error}", file=sys.stderr)
-            return 2
-        if not restored:
-            print("比較元に既にあった判定器（テスト、snapshot、宣言した判定器）の変更が無いので、worktree は作っていない。")
-        else:
-            print(f"{directory} に候補を置き、次を比較元の内容に戻した: {', '.join(restored)}")
-            print("そこで project の検査を走らせ、落ちた項目ごとに出所を書く。旧い判定器の合格は求めない。依存の install と build は worktree ごとに要る。")
-            print(f"終わったら: git worktree remove --force {directory}")
-        if skipped:
-            print(f"検査の設定の候補は戻していない（差分で確かめる）: {', '.join(skipped)}")
+    notes = [f"注意: {override} が judge を書いている。版管理の宣言より強く、宣言した判定器を外せる。"] if override else []
+    if not (judges or mixed or suppressions):
+        print(f"judge-diff: 候補なし（比較元 {shown}）", *notes, sep="\n")
+        return 0
+    print(f"judge-diff: 比較元 {shown}、差分 {len(changes)} ファイル", *judges, *mixed, *suppressions, *notes, sep="\n")
     return 0
 
 

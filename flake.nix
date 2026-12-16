@@ -115,6 +115,8 @@
       memoryRuntime = hostConfig.dotfiles.knowledge.memory.override {
         apiUrl = "http://127.0.0.1:18082";
       };
+      ompManagedConfig =
+        hostConfig.home-manager.users.${hostConfig.dotfiles.workstation.username}.home.file.".omp/agent/managed.yml".source;
     in
     {
       inherit nixosConfigurations;
@@ -164,6 +166,11 @@
         memory-runtime =
           runCheck "memory-runtime" [ pkgs.git ]
             "${memoryRuntime.python}/bin/python ${./knowledge/memory/runtime_test.py} ${./knowledge/memory/package}";
+        # 配備する bash の承認の pattern が、止める command を止め、自分の process とファイルに絞った command を通す
+        bash-interceptor = runCheck "bash-interceptor" [ pkgs.bun ] ''
+          cp ${./agents/bash-interceptor.test.ts} bash-interceptor.test.ts
+          OMP_MANAGED_CONFIG=${ompManagedConfig} bun test ./bash-interceptor.test.ts
+        '';
         # OMP が読む hook を bun で動かし、想起が session の最初の依頼だけで起き、失敗が停止しないことを確かめる
         memory-hook = runCheck "memory-hook" [ pkgs.bun ] ''
           cp -r --no-preserve=mode ${./knowledge/memory} hook

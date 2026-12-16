@@ -148,7 +148,8 @@ let
       "prototype"
     ];
     # 他の session の process と file を壊す操作を止める。config.yml の pattern より前に置かれる。
-    # 2026-11-16〜12-15 の command に当てると、止まるのは pkill と killall 85 件（412 件中）、/tmp の rm 77 件、find 7 件、push 1 件
+    # 2026-11-16〜12-15 の command に当てると、止まるのは pkill と killall 85 件（412 件中）、/tmp の rm 77 件、find 7 件、push 1 件。
+    # 止める例と通す例は bash-interceptor.test.ts にあり、nix flake check の bash-interceptor が照らす
     bashInterceptor = {
       enabled = true;
       patterns = [

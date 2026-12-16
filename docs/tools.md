@@ -6,7 +6,7 @@
 
 - 画面の確認と操作は OMP の標準 browser（Eval の `browser`）を使う。browser relay が有効なので、`app` を指定しない `browser.open` は利用者自身の Chrome（利用者の login と tab）を操作する。local の画面確認や調査は `app: "auto"` を渡して使い捨ての browser で行い、利用者の login が要る操作だけ利用者の Chrome を使う。`agents/rules/browser-relay.md` が、`app` の無い `browser.open` を一度止めて確かめさせる。
 - 標準 browser の managed Chromium は Nix の Chromium である。omp の wrapper が `PUPPETEER_EXECUTABLE_PATH` で渡す。OMP は project の directory ごとに一つ起動し、tab は session と subagent で分け合う。自分が開いた tab は作業の終わりに閉じる。
-- performance trace、Lighthouse、accessibility の診断は Chrome DevTools MCP（skill は `debug-optimize-lcp`、`a11y-debugging`）、JavaScript の heap snapshot の保持原因は memlab MCP（`mcp__memlab_*`）で調べる。大きな snapshot は `memlab_snapshot_header` で大きさを見てから読み込む。
+- performance trace、Lighthouse、accessibility の診断は Chrome DevTools MCP（skill は `debug-optimize-lcp`、`a11y-debugging`）、JavaScript の heap snapshot の保持原因は memlab MCP（eval の `memlab`）で調べる。大きな snapshot は `memlab.snapshot_header` で大きさを見てから読み込む。
 - Playwright MCP は置かない。OMP は標準 browser がある session で、名前や command が Playwright の MCP server を読み込まない。公式の解除方法は標準 browser を無効にすることだけで、両方は同時に使えない。Playwright の API で書く回帰 test は project の Playwright Test に置く。
 - omp の package の `bin/omp` は、本体の library のために `LD_LIBRARY_PATH` を設定し、子 process もそれを継いだ。別の glibc で build された library を読み込んだ Chromium や qemu は、`GLIBC_2.xx not found` で起動できなかった。`omp` の wrapper は package の本体を直接起動するので、新しい session の command には渡らない。代わりに、OMP の音声出力（`say`）と Wayland の画面取得は使えない。古い session の bash で同じ error が出たら、`env -u LD_LIBRARY_PATH` を付けて起動する。
 
@@ -28,7 +28,7 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 
 ## GitHub
 
-- GitHub の account は三つあり、それぞれ MCP server `github-account-<n>`（tool は `mcp__github_account_<n>_*`）として読み書きできる。どの account がどの login かは `get_me` で確かめ、利用者の呼び方（「職場」「個人」など）と login の対応が分からなければ利用者に聞く。
+- GitHub の account は三つあり、それぞれ MCP server `github-account-<n>`（eval の `github_account_<n>`）として読み書きできる。どの account がどの login かは `get_me` で確かめ、利用者の呼び方（「職場」「個人」など）と login の対応が分からなければ利用者に聞く。
 - `gh` は既定で primary の account を使う。別の account で実行するときは、subshell で `GH_TOKEN`、`GITHUB_TOKEN`、`GH_HOST` を外し、`GH_TOKEN="$(gh auth token --hostname github.com --user <login>)"` をその subshell の command にだけ渡す。`gh auth login` と `gh auth switch` は使わない。
 - HTTPS の Git は owner ごとに設定した account の credential を使う（[secrets](secrets.md#github-account)）。
 - merge、branch や resource の削除は直前に確認する。push 前に履歴を整える force push は確認しなくてよい。

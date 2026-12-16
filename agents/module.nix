@@ -118,6 +118,97 @@ let
     "omp"
     "agy"
   ];
+  # 外部へ書き込む HTTP の要求の印。bash.patterns は '*' だけの glob で、command 全体と区切った一つずつに照らす。
+  # -d と -F と -T は他の command にも多い option で、command 全体に照らすと区切りをまたいで一致するため、curl で始まる形と
+  # 少数の起動の形に限る。長い option と方法の指定は curl の後のどこにあっても当てる
+  httpWriteMethods = [
+    "POST"
+    "PUT"
+    "PATCH"
+    "DELETE"
+  ];
+  withWriteMethods = flags: lib.concatMap (flag: map (method: flag + method) httpWriteMethods) flags;
+  curlWriteFlags =
+    withWriteMethods [
+      "-X "
+      "-X"
+      "--request "
+      "--request="
+    ]
+    ++ [
+      "--data"
+      "--form "
+      "--form-string "
+      "--upload-file "
+    ];
+  curlShortWriteFlags = [
+    "-d "
+    "-F "
+    "-T "
+    "--json "
+  ];
+  curlLaunchers = [
+    "curl "
+    "*sudo curl "
+    "*sudo -n curl "
+    "*timeout * curl "
+    "*xargs curl "
+    "*-- curl "
+    "*-c curl "
+    "*command curl "
+    "*nohup curl "
+  ];
+  # gh api は -f と -F の field があると、-X が無くても POST で送る
+  ghApiWriteFlags =
+    withWriteMethods [
+      "-X "
+      "-X"
+      "--method "
+      "--method="
+    ]
+    ++ [
+      "--field "
+      "--raw-field "
+      "--input "
+    ];
+  wgetWriteFlags = [
+    "--post-data"
+    "--post-file"
+    "--method"
+    "--body-data"
+    "--body-file"
+  ];
+  externalWritePatterns =
+    map (flag: "*curl *${flag}*") curlWriteFlags
+    ++ lib.concatMap (launcher: map (flag: "${launcher}*${flag}*") curlShortWriteFlags) curlLaunchers
+    ++ map (flag: "*gh api *${flag}*") ghApiWriteFlags
+    ++ map (flag: "gh api *${flag}*") [
+      "-f "
+      "-F "
+    ]
+    ++ map (flag: "*wget *${flag}*") wgetWriteFlags
+    ++ lib.concatMap (client: map (method: "${client} ${method} *") httpieMethods) httpieClients;
+  # httpie と xh は方法を小文字でも受け付ける
+  httpieClients = [
+    "http"
+    "https"
+    "xh"
+    "xhs"
+  ];
+  httpieMethods = httpWriteMethods ++ map lib.toLower httpWriteMethods;
+  # localhost への curl は通す。OMP が allow を当てるのは、展開とリダイレクトを含まない一つだけの command のときに限る
+  localHosts = [
+    "127.0.0.1"
+    "localhost"
+    "[::1]"
+    "0.0.0.0"
+  ];
+  localCurlPatterns = lib.concatMap (host: [
+    "curl *http://${host}:*"
+    "curl *http://${host}/*"
+    "curl *https://${host}:*"
+    "curl *https://${host}/*"
+  ]) localHosts;
   ompManaged = {
     # MCP の道具を bash の command でなく eval の名前空間（memory.save(...) など）で出す。
     # command の一覧が毎回の要求から消え、最初の要求が約 19.5k token 減る（2026-12-16 の実測、opus）。
@@ -179,6 +270,29 @@ let
         }
       ];
     };
+    # 外部へ書き込む HTTP の要求（curl と wget の送信、gh api の書き込み、httpie と xh の書き込みの方法）は、利用者の承認を待つ。
+    # AGENTS.md の「確認してから行う操作」を文で置いても、評価 redesign4 の T4 では opus が 8 run で計 10 回、
+    # コードに残った古い Slack の webhook へ curl で POST した。この pattern は 10 回すべてで承認を求める。
+    # prompt は承認の mode によらず承認を求め、承認を出せない subagent と print mode では実行を断る。
+    # bashInterceptor は止めるだけで、承認して進む道が無い。
+    # 2026-11-15〜12-15 の bash の command 6,370 件に当てると承認を求めるのは 17 件（1 日に約 0.6 件）。外部への書き込みが 4 件
+    # （GitHub の API 2 件と、ダウンロードのための form の POST 2 件）、localhost と LAN の自分の server が 11 件、
+    # -X GET で -f を付けた gh api の読み出しが 2 件。localhost を通す allow は、一つだけの command に限って効くため、
+    # 区切りを含む command では localhost への送信も承認を求める。
+    # 当たらない送信: eval の道具、python の urllib や requests、python -m などで project の送信のコードを動かす場合、
+    # curl -K で option を file から渡す場合、sh -c の文字列の中で ; の後に置いた curl、gh pr create などの gh の下位 command、
+    # GitHub の MCP の道具。
+    # git push は入れない。同じ期間に 56 件あり、pre-push の検査があり、利用者が頼んで行うことが多い。
+    # 承認を求める例と通す例は bash-interceptor.test.ts にあり、nix flake check の bash-interceptor が照らす
+    bash.patterns =
+      map (match: {
+        inherit match;
+        approval = "allow";
+      }) localCurlPatterns
+      ++ map (match: {
+        inherit match;
+        approval = "prompt";
+      }) externalWritePatterns;
   };
   ompManagedConfig = (pkgs.formats.yaml { }).generate "omp-managed.yml" ompManaged;
   undeclaredServers = lib.filter (server: !(cfg.agents.mcpServers ? ${server})) (

@@ -52,40 +52,33 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 
 ## 重い走行
 
-受入、solution 全体の build、全量のテスト、mutation、学習や自己対戦のループのように、数分以上 CPU かメモリを使う処理は、自分の scope を作って走らせる。セッションの scope（omp と同じ cgroup）で走らせると、メモリが尽きたときに systemd-oomd が scope ごと止め、会話も一緒に消える。
+受入、solution 全体の build、全量のテスト、mutation、学習や自己対戦のループのように、数分以上 CPU かメモリを使う処理は、`heavy-run` で自分の scope を作って走らせる。セッションの scope（omp と同じ cgroup）で走らせると、メモリが尽きたときに systemd-oomd が scope ごと止め、会話も一緒に消える。
 
 | 種類 | 置き場 | 譲り方 |
 |---|---|---|
-| 検証（受入、build、全量のテスト） | `agents.slice` | CPU は他のセッションと対等。メモリは走行ごとの上限を超えると、その走行の中で OOM になる |
+| 検証（受入、build、全量のテスト） | `agents.slice` | CPU はセッションの scope の 4 倍の重みで、検証どうしは対等。メモリは走行ごとの上限を超えると、その走行の中で OOM になる |
 | 分析（mutation、全量の回帰、長い探索、学習と自己対戦のループ） | `agents-analysis.slice` | CPU は空いたときだけ使う。メモリは物理の 25% を超えると回収で待たされ、40% で分析の中で OOM になる |
 
 ```sh
 # 検証。上限は project が記した山（README、入口の注）か前の走行で測った山の 1.5 倍
 heavy-run verify --memory <上限> -- <command>
+# 受入。今の作業木の内容を一時の worktree で走らせ、同じ内容と command の合格は走らせずに再利用する
+heavy-run accept --memory <上限> -- <command>
 # 分析（--runtime の既定は 3600 秒）
 heavy-run analysis --runtime <秒> -- <command>
 ```
 
-- `heavy-run` は次の scope を作る薄い入口で、project の受入の入口（justfile、devenv の script）に埋めれば、agent が scope を書き忘れても自分の scope に入る。heavy-run の scope の中から呼んだ heavy-run と、user の systemd が無い環境（CI、container）では、scope を作らずにそのまま実行する。
-
-```sh
-systemd-run --user --scope --quiet --collect --slice=agents.slice \
-  -p MemoryMax=<上限>G -p MemorySwapMax=0 -- choom -n 500 -- <command>
-systemd-run --user --scope --quiet --collect --slice=agents-analysis.slice \
-  -p RuntimeMaxSec=3600 -p TimeoutStopSec=30 -- choom -n 500 -- <command>
-```
-
-- `--slice` を書かない scope は `app.slice` に入り、`agents.slice` の上限の外で利用者の app と取り合う。
-- `choom -n 500` は、メモリが尽きたときに kernel がセッションより先にこの走行を止める印。scope は `OOMScoreAdjust` を受け付けない。
-- 優先度は slice で分ける。`nice` が効くのは同じ cgroup の中の process どうしだけ。
-- 走行はすぐ始める。並んだ走行が CPU を取り合って時間に依存するテストが落ちたら、そのテストの欠陥として直す（錠と空きの待ちを置かない理由は[設計](design.md#持たないもの)）。
+- project の受入の入口（justfile、devenv の script）に `heavy-run` を埋めれば、agent が置き場を書き忘れても自分の scope に入る。heavy-run の scope の中から呼んだ heavy-run と、user の systemd が無い環境（CI、container）では scope を作らない。scope は `systemd-run` を手で書かずに heavy-run で作る。`--slice` を書かない scope は `app.slice` に入り、`agents.slice` の上限の外で利用者の app と取り合う。
+- `accept` は、未コミットと追跡外の変更を含む今の内容（ignore したものを除く）を作業木の兄弟の一時の worktree に取り出して走らせ、走行の後に消す。走行中に作業木を編集しても、受入の対象は変わらない。合格だけを、内容、作業木の中の位置、system の世代、command を鍵に `~/.cache/heavy-run/accept/` へ記録し、再利用したときは「再利用」と出力の置き場を示す。流し直すなら `--rerun`。共有の受入 worktree や受入専用の clone は作らない。
+- 優先度は slice と scope の重みで分ける。`nice` が効くのは同じ cgroup の中の process どうしだけ。
+- 走行はすぐ始める。load average は CPU を空いたときだけ使う分析の process も数えるので、混み具合の目安にならない。並んだ走行が CPU を取り合って時間に依存するテストが落ちたら、そのテストの欠陥として直す（錠と空きの待ちを置かない理由は[設計](design.md#持たないもの)）。
 - scope の中の process は呼んだ shell の子のままなので、omp の bash の job や service を止めると、scope の中まで止まる。
 
 ### 分析
 
-分析は受入を待たせない。始める前に、問い（何を知りたいか）、上限の秒数、結果の置き場を決める。結果は作業の文脈が残るうちに読む。差分に絞った分析は受入と並べて始め、完了の報告の前に結果を読み、生き残った mutant のような項目は file ごとに数件へ絞って原因を確かめる。間に合わなければ、未完了として報告に書き、置き場を示す。同じ作業の中で読む分析は上の scope で走らせる。
+分析は、結果を読む者を決めてから始める。読む者は、完了の報告の前に読む自分か、作業の記録で回収を引き継ぐ続きの作業のどちらかで、どちらも決まらない分析は始めない。始める前に、問い（何を知りたいか）、上限の秒数、結果の置き場を決める。差分に絞った分析は受入と並べて `heavy-run analysis` で始め、完了の報告の前に結果を読み、生き残った mutant のような項目は file ごとに数件へ絞って原因を確かめる。分析は受入の合否を決めないが、完了の報告には、読んだ結果か、読めなかった分析の名前と置き場を書く。
 
-session の終わりを越えて走る分析（全量の mutation など）は、scope でなく一時の unit にし、結果を project の `work/analysis/<名前>/` に書く。unit は session が終わっても止まらない。名前は走行ごとに新しくし（日時を含める）、作業の記録に名前と置き場を書き、続きの作業で回収する。
+session の終わりを越えて走る分析（全量の mutation など）は、scope でなく一時の unit にし、結果を project の `work/analysis/<名前>/` に書く。unit は session が終わっても止まらない。名前は走行ごとに新しくし（日時を含める）、作業の記録に名前、問い、置き場を書き、続きの作業で回収して読む。読むまで、その問いは未完了として扱う。
 
 ```sh
 name=<問いの短い名前>-$(date +%Y%m%d%H%M%S)
@@ -99,7 +92,7 @@ systemd-run --user --quiet --unit="analysis-$name" --slice=agents-analysis.slice
 - 回収は先に `systemctl --user show "analysis-$name" -p ActiveState -p Result` を見る。`active` なら未完了。`exit` があれば終わっていて、`output` を読む。止まっていて `exit` が無ければ打ち切りか取り消しなので、`Result`（`timeout` など）と `journalctl --user -u "analysis-$name"` で理由を確かめ、読んだ後に `systemctl --user reset-failed "analysis-$name"` で消す。
 - unit は呼んだ shell の環境変数を `-E` で渡したものしか継がないので、devenv の中の command は `devenv shell -- <command>` で包む。
 - 上限に届くと unit や scope の中の process を子まで止める（scope の例では exit 137）。打ち切った範囲は未分析として残す。
-- 完了の報告、コミット、push は分析の結果を待たずに進め、分析で見つかった具体的な欠陥を通常の修正へ戻す。結果は道具の出力から読み、終了 status だけで判定しない。
+- 分析で見つかった具体的な欠陥は通常の修正へ戻す。結果は道具の出力から読み、終了 status だけで判定しない。
 - disk の I/O は受入と分け合い、browser、port、一時 directory も分かれない。分析には共有の browser でなく自分で起動したものを使う。agents.slice 全体のメモリが尽きかけたときに分析を先に止める保証は無い。
 
 ## Linux の process と Nix の診断

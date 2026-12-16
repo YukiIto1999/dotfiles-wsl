@@ -100,6 +100,7 @@
       hostConfig = nixosConfigurations.nixos.config;
 
       source = self;
+      heavyRun = pkgs.callPackage ./toolchain/package/heavy-run/package.nix { };
       gitHooks = pkgs.linkFarm "git-hooks" (
         lib.mapAttrs (_: lib.getExe) (import ./toolchain/git/package.nix { inherit lib pkgs; })
       );
@@ -142,6 +143,8 @@
             toolchain/git/assets/credential-token-file \
             toolchain/git/fixtures/hooks.sh \
             toolchain/package/aspire-dashboard.sh \
+            toolchain/package/heavy-run/heavy-run.sh \
+            toolchain/package/heavy-run/fixture.sh \
             knowledge/journal/package/entry.sh \
             knowledge/harvest/package/entry.sh
         '';
@@ -195,6 +198,17 @@
         judge-diff =
           runCheck "judge-diff" [ pkgs.git ]
             "${pkgs.python3}/bin/python ${./toolchain/package/judge-diff/judge_diff_test.py} ${./toolchain/package/judge-diff/judge_diff.py}";
+        # heavy-run accept が今の内容を一時の worktree で走らせ、合格だけを鍵で再利用し、worktree を消す
+        heavy-run =
+          runCheck "heavy-run"
+            [
+              pkgs.bash
+              pkgs.coreutils
+              pkgs.git
+            ]
+            ''
+              HEAVY_RUN=${lib.getExe heavyRun} bash ${./toolchain/package/heavy-run/fixture.sh}
+            '';
       };
 
       devShells.${system} = {

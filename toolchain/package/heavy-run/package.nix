@@ -1,6 +1,9 @@
 {
   writeShellApplication,
   coreutils,
+  findutils,
+  git,
+  gnused,
   systemd,
   util-linux,
 }:
@@ -10,6 +13,9 @@ writeShellApplication {
   name = "heavy-run";
   runtimeInputs = [
     coreutils
+    findutils
+    git
+    gnused
     systemd
     util-linux
   ];

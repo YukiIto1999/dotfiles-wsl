@@ -146,12 +146,22 @@ in
     # user@1000 は 2,358,221 回、agents.slice は 2,285,613 回超え、agents.slice の memory PSI は full avg60 ≈ 11 % だった。
     # 超えた分の大半は回収できる page cache で、high は超過量に応じて process を待たせる。
     # 予備を残す役目は MemoryMax が持ち、到達時は cache から回収し、回収できなければその層の中で OOM になる
+    # root 所有の user.slice の pressure で候補を選ぶとき、oomd は UID 1000 の cgroup の ManagedOOMPreference を読まない（systemd.resource-control(5)）。
+    # 2026-12-17 に oomd は user.slice の pressure（86%）で、avoid を付けた session の scope（4.3 GiB）を会話ごと止めた。
+    # user.slice は見張らず、avoid を読める user manager と agents.slice の見張りに任せる。user.slice の溢れは MemoryMax の OOM が止め、
+    # kernel は choom -n 500 の heavy-run の走行を先に選ぶ。root 所有の開発支援 service は自分の slice で見張る
     systemd.slices.user.sliceConfig = {
       MemoryMax = percent userMemoryMaxPercent;
       MemorySwapMax = percent cfg.user.swapMaxPercent;
+      ManagedOOMMemoryPressure = lib.mkForce "auto";
     };
-    systemd.slices.${lib.removeSuffix ".slice" cfg.supportSlice}.description =
-      "Root-owned development support inside the user slice";
+    systemd.slices.${lib.removeSuffix ".slice" cfg.supportSlice} = {
+      description = "Root-owned development support inside the user slice";
+      sliceConfig = {
+        ManagedOOMMemoryPressure = "kill";
+        ManagedOOMMemoryPressureLimit = "80%";
+      };
+    };
 
     # Chromium が自ら app.slice へ作る scope による agents.slice の迂回
     systemd.services."user@".serviceConfig.MemoryMax = percent cfg.userManager.memoryMaxPercent;

@@ -21,7 +21,7 @@ import json, os, signal, shutil, subprocess, sys, time, pathlib
 
 MODELS = {
     "opus": ["--model", "anthropic/claude-opus-5-5", "--thinking", "high"],
-    "sol": ["--model", "openai-codex/gpt-6.2-sol", "--thinking", "high"],
+    "astra": ["--model", "openai-codex/gpt-6.3-astra", "--thinking", "medium"],
 }
 
 

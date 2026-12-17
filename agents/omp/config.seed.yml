@@ -1,7 +1,7 @@
 modelRoles:
-  default: openai-codex/gpt-6.2-sol:high
+  default: openai-codex/gpt-6.3-astra:medium
   smol: opencode-go/deepseek-v4.1-flash:high
-  slow: openai-codex/gpt-6.2-sol:xhigh
+  slow: openai-codex/gpt-6.3-astra:high
   tiny: opencode-go/deepseek-v4.1-flash:high
   advisor: commandcode/deepseek/deepseek-v4.1-flash:high
   commit: opencode-go/deepseek-v4.1-flash
@@ -88,7 +88,7 @@ task:
     reviewer: "@slow"
     implementer:
       - anthropic/claude-opus-5-5:high
-      - openai-codex/gpt-6.2-sol:high
+      - openai-codex/gpt-6.3-astra:high
   showResolvedModelBadge: true
   enableLsp: true
 model:

@@ -47,7 +47,7 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 
 ## 検証
 
-何を確かめれば変更を受け入れてよいかは architecture-standard（`process/README.md` の契約、`process/checks.md`、`norms/verification/`）が持ち、検証の入口、要求、期待値、fixture は各 project が持つ。dotfiles は、検証の実行と判定には介入せず、どの project でも要る置き場と案内だけを持つ。
+何を確かめれば変更を受け入れてよいかは architecture-standard（`process/README.md` のどの作業にも当たる規律、`process/checks.md`、`principles/verification/`）が持ち、検証の入口、要求、期待値、fixture は各 project が持つ。dotfiles は、検証の実行と判定には介入せず、どの project でも要る置き場と案内だけを持つ。
 
 | 置き場所 | 置くもの |
 |---|---|

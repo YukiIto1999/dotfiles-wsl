@@ -44,7 +44,7 @@ PROSE_PATH = re.compile(
 DOCS_TREE = re.compile(r"(^|/)docs?/")
 TEST_FILE_PATH = re.compile(TEST_FILE)
 ASSERTION = re.compile(
-    r"\bexpect\s*\(|\bassert\w*\s*[!(]|^\s*assert\s|\bAssert\.|\.should\b|\bto(Be|Equal|Match|Have|Contain|Throw)\w*\s*\("
+    r"\bexpect\s*\(|\bassert\w*\s*[!(]|\bassert\.\w+\s*\(|^\s*assert\s|\bAssert\.|\.should\b|\bto(Be|Equal|Match|Have|Contain|Throw)\w*\s*\("
     r"|\bThen\b|\bverify\s*\("
 )
 WEAKENING = re.compile(

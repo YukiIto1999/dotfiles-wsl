@@ -71,6 +71,18 @@ class JudgeDiffTest(unittest.TestCase):
         self.assertIn("消えた assertion: assert other() == 4", out)
         self.assertNotIn("compute", out)
 
+    def test_assertion_module_calls_are_counted(self):
+        base = self.commit({
+            "test/sum.test.mjs": 'test("a", () => {\n  assert.equal(sum(1, 2), 3);\n  assert.match(name(), /x/);\n});\n',
+            "sum_test.go": "func TestSum(t *testing.T) {\n\tassert.Equal(t, 3, Sum(1, 2))\n}\n",
+        })
+        self.write("test/sum.test.mjs", 'test("a", () => {\n  assert.match(name(), /y/);\n});\n')
+        self.write("sum_test.go", "func TestSum(t *testing.T) {}\n")
+        out = self.judge(base)
+        self.assertIn("test/sum.test.mjs（変更、+1 -2、assertion +1 -2）", out)
+        self.assertIn("消えた assertion: assert.equal(sum(1, 2), 3);", out)
+        self.assertIn("消えた assertion: assert.Equal(t, 3, Sum(1, 2))", out)
+
     def test_commented_out_assertion_is_still_removed(self):
         base = self.commit({"src/app.test.ts": "test('a', () => {\n  expect(compute()).toBe(3);\n});\n"})
         self.write("src/app.test.ts", "test('a', () => {\n  // expect(compute()).toBe(3);\n});\n")

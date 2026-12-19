@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -394,6 +395,19 @@ class RuntimeContract(unittest.TestCase):
             self.assertEqual(banks[0], banks[2])
         finally:
             self.git("-C", str(self.repo), "worktree", "remove", str(worktree))
+
+    def test_git_that_cannot_answer_is_retryable_not_a_non_project(self):
+        # 日誌は invalid_input の保存を確かめ直さずに捨て、unavailable の保存を次の実行で確かめ直す
+        outside = self.root / "not-a-project"
+        outside.mkdir(exist_ok=True)
+        with self.assertRaises(MemoryFailure) as refused:
+            memory_module.project_bank(str(outside))
+        self.assertEqual(refused.exception.code, "invalid_input")
+        for failure in (subprocess.TimeoutExpired(["git"], 2), BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")):
+            with self.subTest(failure=type(failure).__name__), patch.object(memory_module.subprocess, "run", side_effect=failure):
+                with self.assertRaises(MemoryFailure) as raised:
+                    memory_module.project_bank(str(self.repo))
+                self.assertEqual(raised.exception.code, "unavailable")
 
     def test_save_rejects_credential_shaped_json_before_http(self):
         result = self.command("save", {"cwd": str(self.repo), "content": '{"api_key": "synthetic-secret-value"}', "source": "user-confirmed:privacy"})

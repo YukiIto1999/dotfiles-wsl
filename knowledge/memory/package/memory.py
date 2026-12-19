@@ -146,8 +146,14 @@ def project_bank(cwd: str) -> str:
             env={key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
             check=True,
         )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        # 負荷による時間切れや起動の失敗は cwd が Git の project でない根拠にならない。呼び出し側が確かめ直す失敗にする
+        raise MemoryFailure("unavailable", f"git could not report the project identity ({type(error).__name__}); retry later") from None
+    except subprocess.CalledProcessError:
+        raise MemoryFailure("invalid_input", "cannot establish canonical Git project identity") from None
+    try:
         common = Path(result.stdout.strip()).resolve(strict=True)
-    except (OSError, subprocess.SubprocessError):
+    except OSError:
         raise MemoryFailure("invalid_input", "cannot establish canonical Git project identity") from None
     return "project-" + digest(str(common))
 

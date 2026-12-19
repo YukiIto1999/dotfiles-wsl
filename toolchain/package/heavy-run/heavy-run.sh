@@ -57,7 +57,9 @@ if $nested || ! systemctl --user show --property=Version >/dev/null 2>&1; then
   # 外側の scope の上限をそのまま使う。入れ子の scope は作らない
   run=("$@")
 else
-  run=(systemd-run --user --scope --quiet --collect "${properties[@]}" -- env HEAVY_RUN_SCOPE="$kind" choom -n 500 -- "$@")
+  # 呼び手の cgroup。dotfiles-doctor は、呼び手の残る走行を置き去りの process と区別する
+  owner=$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)
+  run=(systemd-run --user --scope --quiet --collect "${properties[@]}" -- env HEAVY_RUN_SCOPE="$kind" HEAVY_RUN_OWNER="$owner" choom -n 500 -- "$@")
 fi
 
 # 入れ子の受入は外側が取り出した worktree の中で走っているので、そのまま実行する

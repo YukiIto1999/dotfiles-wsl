@@ -74,6 +74,11 @@ if [ -n "$slice_cgroup" ]; then
     if xargs -r -I{} cat /proc/{}/cmdline <"$procs" 2>/dev/null | tr '\0' ' ' | grep -q __omp_worker_daemon; then
       continue
     fi
+    # heavy-run の走行は自分の scope に agent を持たず、呼び手の cgroup を HEAVY_RUN_OWNER に持つ。呼び手に process が残る間は走行中
+    owner=$(xargs -r -I{} cat /proc/{}/environ <"$procs" 2>/dev/null | tr '\0' '\n' | sed -n 's/^HEAVY_RUN_OWNER=//p' | sed -n 1p)
+    if [ -n "$owner" ] && [ -n "$(cat "/sys/fs/cgroup$owner/cgroup.procs" 2>/dev/null)" ]; then
+      continue
+    fi
     scope=${scope_dir##*/}
     warn "$scope has processes after its agent exited: $comms" "systemctl --user stop $scope"
   done

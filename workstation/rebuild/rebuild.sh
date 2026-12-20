@@ -42,6 +42,13 @@ if [ "$action" != build ] && grep -q '^NoNewPrivs:[[:space:]]*1$' /proc/self/sta
   exit 77
 fi
 
+# Every action but build runs switch-to-configuration through systemd-run, which needs the system
+# D-Bus. A mount namespace that hides /run/dbus (arg-vpn shell) would otherwise fail after the build.
+if [ "$action" != build ] && [ ! -S /run/dbus/system_bus_socket ]; then
+  echo "dotfiles-rebuild: the system D-Bus socket /run/dbus/system_bus_socket is not visible in this process (a namespace such as arg-vpn shell hides it); run it from a shell outside that namespace" >&2
+  exit 69
+fi
+
 # One writer at a time; a second rebuild waits instead of interleaving activations.
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/dotfiles-rebuild.lock"
 flock 9

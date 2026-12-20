@@ -233,6 +233,37 @@ printf 'rate = 20\n' >"$repo/rate.txt"
 git -C "$repo" commit -q -am 'fix: 率の再修正'
 git -C "$repo" push -q origin main 2>push-output || fail "pre-push rejected a fix: of a published commit: $(cat push-output)"
 
+# 公開済みの履歴を書き換えた force push では、書き換える前と同じ patch の commit を公開済みとして扱う。
+# 公開済みの feat: と、それを直した公開済みの fix: の手前で、取得元の IP を消すように書き換える。
+printf 'host = 192.0.2.1\n' >"$repo/fetch.txt"
+printf 'limit = 1\n' >"$repo/limit.txt"
+git -C "$repo" add fetch.txt
+git -C "$repo" commit -q -m 'feat: 取得の記録の追加'
+git -C "$repo" add limit.txt
+git -C "$repo" commit -q -m 'feat: 上限の追加'
+git -C "$repo" push -q origin main 2>push-output || fail "pre-push rejected new commits: $(cat push-output)"
+printf 'limit = 2\n' >"$repo/limit.txt"
+git -C "$repo" commit -q -am 'fix: 上限の修正'
+git -C "$repo" push -q origin main 2>push-output || fail "pre-push rejected a fix: of a published commit: $(cat push-output)"
+published=$(git -C "$remote" rev-parse main)
+git -C "$repo" checkout -q --detach main~2
+printf 'host = [取得元IP]\n' >"$repo/fetch.txt"
+git -C "$repo" commit -q --amend -a --no-edit
+git -C "$repo" cherry-pick main~2..main >/dev/null
+git -C "$repo" checkout -q -B main
+
+# 書き換えで patch の変わった commit は、その形では初めて公開する。それを直す fix: は畳ませる。
+printf 'host = [伏せた]\n' >"$repo/fetch.txt"
+git -C "$repo" commit -q -am 'fix: 取得の記録の修正'
+if git -C "$repo" push -q --force-with-lease=main:"$published" origin main 2>push-output; then
+  fail 'pre-push accepted a fix: of a rewritten commit in the same push'
+fi
+grep -qF 'feat: 取得の記録の追加' push-output || fail 'pre-push did not name the rewritten commit'
+grep -qF 'fix: 上限の修正' push-output && fail "pre-push rejected a fix: whose patch was already published: $(cat push-output)"
+git -C "$repo" reset -q --hard HEAD~1
+git -C "$repo" push -q --force-with-lease=main:"$published" origin main 2>push-output \
+  || fail "pre-push rejected a rewrite of published commits: $(cat push-output)"
+
 # 新しい branch でも、畳まれていない autosquash の印は公開させない。
 git -C "$repo" checkout -q -b fold-check
 printf 'draft\n' >"$repo/draft.txt"

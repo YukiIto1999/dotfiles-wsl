@@ -41,7 +41,7 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 - skillのdescriptionは全文が一覧に載り、mainとsubagentの毎requestのtokenになる。短く書き、使われないskillは`skills.manualSkills`で一覧から外す（`/skill:<name>`と`skill://<name>`では使える）。外した9件は2026-11-16〜12-15に一度も読まれなかった。
 - subagentのMCPを役割で絞るのは、許したserverの道具の定義がすべてsubagentの最初の文脈に載るため。同じ期間に一度も呼ばれなかったgithubの二つ目と三つ目、memlabの定義だけで約4.9k tokenだった。
 - bashの拒否は、AGENTS.mdの「他のセッションのプロセスや作業木を止めたり消したりしない」が文書では守られなかった形を止める。2026-12-08に他のsessionのprocessが強制終了され、12-10に他のsessionの`/tmp`の調査資料が消された（session `01a25349`）。同じ期間のcommandに当てると、プログラム名で始まる`pkill`と`killall`が412件中85件、`/tmp`直下のglobの`rm`が77件、`/tmp`起点の`find`の削除が7件、`push --no-verify`が1件止まる。止める形は自分のPIDや`mktemp -d`の場所を指せば同じ目的を果たせるものに限り、止める前に代わりの操作を示す。
-- pre-pushが公開前の直しを拒むのは、pushの前に履歴を整えよという訂正が2026-11-16〜12-15に19 sessionで32件あり、週ごとに10、9、4、6、3件と続いたため。直すcommitかどうかは件名でなく、`fix:`と`revert:`が書き換えた行のblameで決め、公開済みのcommitを直す正当な`fix:`は通す。
+- pre-pushが公開前の直しを拒むのは、pushの前に履歴を整えよという訂正が2026-11-16〜12-15に19 sessionで32件あり、週ごとに10、9、4、6、3件と続いたため。直すcommitかどうかは件名でなく、`fix:`と`revert:`が書き換えた行のblameで決め、公開済みのcommitを直す正当な`fix:`は通す。公開済みの履歴を書き換えたforce pushでは、上書きされる側に同じpatchがあるcommitを公開済みとして扱う。2026-12-20に、証拠から取得元のIPを消すfilter-repoの書き換えが、書き換える前から公開済みだった`fix:`を同じpushの直しとして拒まれたため。
 - 2026-11-27〜12-02の記録では、skillの読み方がmodelで大きく違った（1,000 tool呼出しあたりGPTは67.7回、Opusは2.4回）。GPTは同じskillを読み直し（main sessionの74%）、Opusは文書の案内があってもほとんど読まない。必ず効かせたいことはskillだけに置かず、AGENTS.md、RULES.md、rule、hookのどれかに置く。
 - 指示やskillを変えるときは、変更前後を`agent-eval`で新しいsessionに走らせて比べる。書いてあることと効いていることは別である。
 

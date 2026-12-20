@@ -6,8 +6,12 @@ export LC_ALL=C.UTF-8
 # 公開前の誤りは元の commit へ畳み、公開する履歴には意図した変更だけを並べる。
 # 直す commit かどうかは、fix: と revert: の commit が書き換えた行の blame で決める。
 # 件名だけで決めると、公開済みの commit を直す正当な fix: まで拒む。
+# 公開済みの履歴を書き換えた force push（filter-repo で秘密を消すなど）では、書き換える前と同じ変更の
+# commit が新しい ID で並ぶ。上書きされる側の履歴に同じ patch がある commit は公開済みとして扱う。
 
-declare -A unpublished=()
+# unpublished: 初めて公開する commit。fresh: 公開済みの ref から辿れない commit（unpublished と、
+# 上書きされる側と同じ patch の commit）
+declare -A unpublished=() fresh=()
 declare -a findings=() recipes=()
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -86,24 +90,35 @@ fold_recipe() {
 
 main() {
   local local_sha remote_sha
-  local -a tips=() published=(--not --remotes)
+  local -a tips=() published=(--not --remotes) replaced=()
   while read -r _ local_sha _ remote_sha; do
     is_zero "$local_sha" && continue
     tips+=("$local_sha")
     if ! is_zero "$remote_sha" && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
       published+=("$remote_sha")
+      replaced+=("$remote_sha...$local_sha")
     fi
   done
   ((${#tips[@]} > 0)) || exit 0
 
-  local commit subject parent origin
+  local commit subject parent origin range
   while IFS= read -r commit; do
     unpublished[$commit]=1
+    fresh[$commit]=1
   done < <(git rev-list "${tips[@]}" "${published[@]}")
+  # fast-forward の push では上書きされる側だけにある commit が無く、git は patch を比べずにどれも + で返す
+  for range in "${replaced[@]}"; do
+    while IFS= read -r commit; do
+      if [[ $commit == =* ]]; then
+        unset "unpublished[${commit#=}]"
+      fi
+    done < <(git rev-list --cherry-mark --right-only "$range")
+  done
   ((${#unpublished[@]} > 0)) || exit 0
 
   local -a targets
   while IFS=' ' read -r commit subject; do
+    [ -n "${unpublished[$commit]:-}" ] || continue
     case $subject in
     fixup!\ * | squash!\ * | amend!\ *)
       findings+=("$(git rev-parse --short "$commit") $subject: autosquash の印が畳まれずに残っている")
@@ -113,10 +128,10 @@ main() {
     fix:\ * | revert:\ *) ;;
     *) continue ;;
     esac
-    # 親が公開済みなら、親にある行はどれも公開済みの commit が書いた。
+    # 親が公開済みの ref から辿れるなら、親にある行はどれも公開済みの commit が書いた。
     # git blame は始点を除外すると HEAD から辿るため、ここで外す。
     parent=$(git rev-parse -q --verify "$commit^") || continue
-    [ -n "${unpublished[$parent]:-}" ] || continue
+    [ -n "${fresh[$parent]:-}" ] || continue
     targets=()
     while IFS= read -r origin; do
       if [ -n "${unpublished[$origin]:-}" ] && [[ " ${targets[*]} " != *" $origin "* ]]; then

@@ -148,7 +148,7 @@ in
     # 予備を残す役目は MemoryMax が持ち、到達時は cache から回収し、回収できなければその層の中で OOM になる
     # root 所有の user.slice の pressure で候補を選ぶとき、oomd は UID 1000 の cgroup の ManagedOOMPreference を読まない（systemd.resource-control(5)）。
     # 2026-12-17 に oomd は user.slice の pressure（86%）で、avoid を付けた session の scope（4.3 GiB）を会話ごと止めた。
-    # user.slice は見張らず、avoid を読める user manager と agents.slice の見張りに任せる。user.slice の溢れは MemoryMax の OOM が止め、
+    # user.slice は見張らず、avoid を読める user manager の配下の slice の見張りに任せる。user.slice の溢れは MemoryMax の OOM が止め、
     # kernel は choom -n 500 の heavy-run の走行を先に選ぶ。root 所有の開発支援 service は自分の slice で見張る
     systemd.slices.user.sliceConfig = {
       MemoryMax = percent userMemoryMaxPercent;
@@ -198,6 +198,19 @@ in
     systemd.oomd = {
       enable = true;
       enableUserSlices = true;
+    };
+
+    # enableUserSlices の drop-in は user manager の全ての slice に置かれ、user manager の根（-.slice、cgroup は user@UID.service）も見張る。
+    # 根の候補には user manager 本体の init.scope が入り、avoid の無い候補が他に無ければ oomd はそれを選ぶ。
+    # 2026-12-22 に user@1000.service の pressure 98.8% で init.scope（4.7 MiB）が選ばれ、user manager と全 session が止まった。
+    # 根は見張らず、agents.slice と app.slice ほか配下の slice の見張りと、user manager の MemoryMax の OOM に任せる。
+    # 同じ名前の drop-in は種類（slice.d）より unit（-.slice.d）のものが優先する
+    systemd.user.units."-.slice" = {
+      overrideStrategy = "asDropin";
+      text = ''
+        [Slice]
+        ManagedOOMMemoryPressure=auto
+      '';
     };
 
     # orca の daemon は自分で app.slice に scope を作り、全 terminal の pty を持つ。app.slice は oomd が pressure を見る。

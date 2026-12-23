@@ -13,6 +13,8 @@ let
     NUGET_PACKAGES = "$HOME/.cache/nuget/packages";
     npm_config_cache = "$HOME/.cache/npm";
     BUN_INSTALL_CACHE_DIR = "$HOME/.cache/bun";
+    # Bun の実行時の変換の cache は install の cache とは別の変数で、未設定だと ~/.bun/install/cache/@t@ に置かれる
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH = "$HOME/.cache/bun/transpiler";
     CARGO_HOME = "$HOME/${cargoHome}";
     GRADLE_USER_HOME = "$HOME/.local/share/gradle";
   };

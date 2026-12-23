@@ -64,8 +64,8 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 heavy-run verify --memory <上限> -- <command>
 # 受入。今の作業木の内容を一時の worktree で走らせ、同じ内容と command の合格は走らせずに再利用する
 heavy-run accept --memory <上限> -- <command>
-# 分析（--runtime の既定は 3600 秒）
-heavy-run analysis --runtime <秒> -- <command>
+# 分析。全体の時間の上限は置かない（負荷の下で測った所要があるときだけ --runtime <秒> を渡す）
+heavy-run analysis -- <command>
 ```
 
 - project の受入の入口（justfile、devenv の script）に `heavy-run` を埋めれば、agent が置き場を書き忘れても自分の scope に入る。heavy-run の scope の中から呼んだ heavy-run と、user の systemd が無い環境（CI、container）では scope を作らない。scope は `systemd-run` を手で書かずに heavy-run で作る。`--slice` を書かない scope は `app.slice` に入り、`agents.slice` の上限の外で利用者の app と取り合う。
@@ -76,22 +76,28 @@ heavy-run analysis --runtime <秒> -- <command>
 
 ### 分析
 
-分析は、結果を読む者を決めてから始める。読む者は、完了の報告の前に読む自分か、作業の記録で回収を引き継ぐ続きの作業のどちらかで、どちらも決まらない分析は始めない。始める前に、問い（何を知りたいか）、上限の秒数、結果の置き場を決める。差分に絞った分析は受入と並べて `heavy-run analysis` で始め、完了の報告の前に結果を読み、生き残った mutant のような項目は file ごとに数件へ絞って原因を確かめる。分析は受入の合否を決めないが、完了の報告には、読んだ結果か、読めなかった分析の名前と置き場を書く。
+分析は、結果を読む者を決めてから始める。読む者は、完了の報告の前に読む自分か、作業の記録で回収を引き継ぐ続きの作業のどちらかで、どちらも決まらない分析は始めない。始める前に、問い（何を知りたいか）と結果の置き場を決める。差分に絞った分析は受入と並べて `heavy-run analysis` で始め、完了の報告の前に結果を読み、生き残った mutant のような項目は file ごとに数件へ絞って原因を確かめる。分析は受入の合否を決めないが、完了の報告には、読んだ結果か、読めなかった分析の名前と置き場を書く。
 
-session の終わりを越えて走る分析（全量の mutation など）は、scope でなく一時の unit にし、結果を project の `work/analysis/<名前>/` に書く。unit は session が終わっても止まらない。名前は走行ごとに新しくし（日時を含める）、作業の記録に名前、問い、置き場を書き、続きの作業で回収して読む。読むまで、その問いは未完了として扱う。
+分析の量は変更に合わせて選ぶ（変更した行、指定したファイル、無作為の標本）。コード全体を毎回調べる分析（全量の mutation など）は走らせない。この機械には、数時間の走行を受け止める CPU、メモリ、ディスクの空きが無い。
+
+止まった走行は、command が持つ出力か進みの途切れの打ち切りで止め、全体の時間の上限は置かない。固定の上限は、混んで遅いだけの走行を落とし、流し直しか検証の省略を生む。全体の上限が要るなら、負荷の下で測った所要から決めて `--runtime` で渡す。分析が長いときは上限を足さず、対象の広さ、同じ仕事の繰り返し、build などの固定費、他の作業との競合を profile と trace で切り分け、仕事の量を減らす。
+
+build の出力のように書き込みの大きい出力は、走行が終わったら消す。ディスクの空きは cgroup の上限も systemd-oomd も守らず、自分の走行を止めても、書いた分の空きは戻らない。
+
+session の終わりを越えて走る分析（学習や自己対戦のループなど）は、scope でなく一時の unit にし、結果を project の `work/analysis/<名前>/` に書く。unit は session が終わっても止まらないので、進みの途切れで止まる command だけを unit にする。名前は走行ごとに新しくし（日時を含める）、作業の記録に名前、問い、置き場を書き、続きの作業で回収して読む。読むまで、その問いは未完了として扱う。
 
 ```sh
 name=<問いの短い名前>-$(date +%Y%m%d%H%M%S)
 mkdir -p "work/analysis/$name" && printf '%s\n' '<問い>' > "work/analysis/$name/question"
 systemd-run --user --quiet --unit="analysis-$name" --slice=agents-analysis.slice \
-  -p RuntimeMaxSec=7200 --same-dir -E PATH --expand-environment=no -- \
+  --same-dir -E PATH --expand-environment=no -- \
   sh -c '<command> > "work/analysis/$1/output" 2>&1; echo $? > "work/analysis/$1/exit"' sh "$name"
 ```
 
 - `--expand-environment=no` が無いと、systemd が `$` で始まる語を起動の前に自分の環境で置き換え、shell の変数や `$?` が壊れる。起動の直後に `systemctl --user show "analysis-$name" -p ActiveState` で `active` か、`exit` が既にあることを確かめる。
 - 回収は先に `systemctl --user show "analysis-$name" -p ActiveState -p Result` を見る。`active` なら未完了。`exit` があれば終わっていて、`output` を読む。止まっていて `exit` が無ければ打ち切りか取り消しなので、`Result`（`timeout` など）と `journalctl --user -u "analysis-$name"` で理由を確かめ、読んだ後に `systemctl --user reset-failed "analysis-$name"` で消す。
 - unit は呼んだ shell の環境変数を `-E` で渡したものしか継がないので、devenv の中の command は `devenv shell -- <command>` で包む。
-- 上限に届くと unit や scope の中の process を子まで止める（scope の例では exit 137）。打ち切った範囲は未分析として残す。
+- `--runtime`（unit では `-p RuntimeMaxSec=<秒>`）を渡した走行は、上限に届くと子まで止まる（scope では exit 137）。打ち切った範囲は未分析として残す。
 - 分析で見つかった具体的な欠陥は通常の修正へ戻す。結果は道具の出力から読み、終了 status だけで判定しない。
 - disk の I/O は受入と分け合い、browser、port、一時 directory も分かれない。分析には共有の browser でなく自分で起動したものを使う。agents.slice 全体のメモリが尽きかけたときに分析を先に止める保証は無い。
 

@@ -4,7 +4,9 @@
 #   heavy-run accept --memory <GB> [--rerun] -- <command>...
 #       受入。verify と同じ置き場で、作業木の今の内容（未コミットと追跡外を含み、ignore を除く）を一時の worktree に取り出して走らせ、
 #       走行の後に worktree を消す。合格は内容と command を鍵に $XDG_CACHE_HOME/heavy-run/accept へ記録し、同じ鍵なら走らせずに再利用する
-#   heavy-run analysis [--runtime <秒>] -- <command>...  分析。agents-analysis.slice、時間の上限つき（既定 3600）
+#   heavy-run analysis [--runtime <秒>] -- <command>...
+#       分析。agents-analysis.slice。全体の時間の上限は既定で置かない。止まった走行は command が出力か進みの途切れで止める。
+#       --runtime は負荷の下で測った所要から決めた秒数があるときだけ渡し、渡せば RuntimeMaxSec になる
 # user の systemd が無い環境（CI、container）では scope を作らずに実行する。heavy-run の scope の中から呼んだ走行は、そのまま実行する。
 set -euo pipefail
 
@@ -21,7 +23,7 @@ USAGE
 kind="$1"
 shift
 memory=""
-runtime=3600
+runtime=""
 rerun=false
 while [[ $# -gt 0 && "$1" != "--" ]]; do
   case "$1" in
@@ -45,8 +47,11 @@ case "$kind" in
     properties=(--slice=agents.slice -p "MemoryMax=${memory}G" -p MemorySwapMax=0 -p CPUWeight=400)
     ;;
   analysis)
-    [[ "$runtime" =~ ^[0-9]+$ ]] || { echo "heavy-run: --runtime must be seconds" >&2; exit 2; }
-    properties=(--slice=agents-analysis.slice -p "RuntimeMaxSec=${runtime}" -p TimeoutStopSec=30)
+    properties=(--slice=agents-analysis.slice -p TimeoutStopSec=30)
+    if [[ -n "$runtime" ]]; then
+      [[ "$runtime" =~ ^[0-9]+$ ]] || { echo "heavy-run: --runtime must be seconds" >&2; exit 2; }
+      properties+=(-p "RuntimeMaxSec=${runtime}")
+    fi
     ;;
   *) usage ;;
 esac

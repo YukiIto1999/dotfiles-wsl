@@ -182,10 +182,8 @@ def present(marker):
 
 
 def merged(title):
-    envelope = json.loads(material)
-    supplied = envelope["reduce"] if "reduce" in envelope else envelope["insights"]
     evidence = []
-    for found in supplied:
+    for found in json.loads(material)["insights"]:
         for item in found["evidence"]:
             cited = {"source": item["source"], "quote": item["quote"]}
             if cited not in evidence:
@@ -208,11 +206,24 @@ for rule in json.loads(Path(os.environ["FAKE_OMP_SCRIPT"]).read_text(encoding="u
             sys.stderr.write(rule["fail"]["stderr"])
             sys.exit(rule["fail"].get("status", 1))
         sys.exit("model unavailable")
-    reply = merged(rule["merge"]) if rule.get("merge") else rule["reply"]
+    if rule.get("merge"):
+        reply = merged(rule["merge"])
+    elif rule.get("echo"):
+        reply = json.loads(material)
+        for found in reply["insights"]:
+            for item in found["evidence"]:
+                del item["scope"]
+    elif rule.get("attempts"):
+        # 同じ入力の何回目の呼出かで応答を替える
+        with open(os.environ["FAKE_OMP_LOG"], encoding="utf-8") as log:
+            earlier = [json.loads(line) for line in log]
+        reply = rule["attempts"][sum(call["stage"] == stage and call["material"] == material for call in earlier) - 1]
+    else:
+        reply = rule["reply"]
     print(reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False))
     break
 else:
-    print(json.dumps({"insights": []}))
+    print(json.dumps({"subjects" if stage == "arrange" else "insights": []}))
 """
 
 # journal が呼ぶ dotfiles-memory の代わり。鍵ごとに一つの document を持ち、環境変数で失敗と処理中を再現する
@@ -834,6 +845,7 @@ class JournalTest(unittest.TestCase):
         status, _, errors = self.captured("--date", DAY.isoformat())
 
         self.assertEqual(status, 1)
+        self.assertEqual(len(self.calls()), 1)
         failure = [line for line in errors.splitlines() if f"{DAY}: extract.md: the model failed" in line]
         self.assertEqual(len(failure), 1, errors)
         self.assertTrue(failure[0].endswith("| 401 invalid API key"), errors)
@@ -1078,6 +1090,31 @@ class JournalTest(unittest.TestCase):
             with self.subTest(f"synthesis: {name}"):
                 self.refuses(self.route(A_BOUNDARY[1], {"insights": [INSIGHT_0923]}), self.route(A_BOUNDARY[1], reply))
 
+    def test_an_unreadable_output_is_asked_again_with_the_same_material_and_the_day_is_published(self):
+        readable = {"insights": [INSIGHT_0923]}
+        cut = json.dumps(readable, ensure_ascii=False)[:-10]
+        for stage in ("extract", "synthesize"):
+            with self.subTest(stage):
+                self.calls_log.unlink(missing_ok=True)
+                self.script = {
+                    "extract": self.route(A_BOUNDARY[1], readable),
+                    "synthesize": self.route(A_BOUNDARY[1], readable),
+                    stage: [{"when": A_BOUNDARY[1], "attempts": [cut, "", readable]}],
+                }
+                self.save_script()
+
+                status, _, errors = self.captured("--date", DAY.isoformat())
+
+                self.assertEqual(status, 0, errors)
+                self.assertIn(f"\n## {INSIGHT_0923['title']}\n", self.remote_file(DAY_FILE))
+                asked = [call["material"] for call in self.calls(stage) if A_BOUNDARY[1] in call["material"]]
+                self.assertEqual(asked, asked[:1] * 3)
+                first, second = errors.splitlines()
+                for reported in (DAY.isoformat(), f"{stage}.md", "attempt 1 of 3", "not JSON", f"of {len(cut)} characters"):
+                    self.assertIn(reported, first)
+                self.assertIn("attempt 2 of 3", second)
+                self.assertNotIn(INSIGHT_0923["finding"], errors)
+
     def test_a_malformed_candidate_is_dropped_by_itself_and_the_rest_of_its_batch_is_published(self):
         kept = insight("残る候補", A_BOUNDARY)
         base = insight("不正な候補", A_BOUNDARY)
@@ -1126,7 +1163,8 @@ class JournalTest(unittest.TestCase):
 
         self.run_journal("--date", DAY.isoformat(), status=1)
 
-        self.assertEqual(len(self.calls("extract")), 2)
+        self.assertEqual(sum(A_BOUNDARY[1] in call["material"] for call in self.calls("extract")), 1)
+        self.assertEqual(sum(B_REQUEST[1] in call["material"] for call in self.calls("extract")), journal.MODEL_ATTEMPTS)
         self.assertEqual(self.calls("synthesize"), [])
         self.assertFalse((self.journal / "2026").exists())
         self.assertIsNone(self.remote_file(DAY_FILE))
@@ -1234,67 +1272,62 @@ class JournalTest(unittest.TestCase):
             self.assertIn(cited, document)
             self.assertIn(quote, document)
 
-    def test_a_large_candidate_set_is_reduced_in_bounded_rounds_without_dropping_evidence(self):
+    def large_day(self) -> tuple[tuple[str, str], ...]:
+        """どの二つを並べても収まり、三つでは一回の入力を超える候補を返す抽出"""
         cited = (A_BOUNDARY, A_INTERIM, A_FINAL, A_BESIDE)
         padding = "detail " * (journal.SYNTHESIS_CHARS * 2 // 5 // 7)
         candidates = [{**insight(f"候補{number}", evidence), "explanation": padding} for number, evidence in enumerate(cited)]
         self.script["extract"] = self.route(A_BOUNDARY[1], {"insights": candidates})
-        self.script["synthesize"] = [{"when": None, "merge": "統合された知見"}]
+        return cited
+
+    def test_a_day_with_more_subjects_than_one_input_holds_is_published_with_every_subject(self):
+        cited = self.large_day()
+        self.script["synthesize"] = [{"when": None, "echo": True}]
+        cases = {
+            "every candidate is its own subject": ([], [{0, 1}, {2, 3}]),
+            "one subject is spread over the records": ([[3, 0]], [{0, 3}, {1, 2}]),
+            "one subject exceeds one input": ([[0, 1, 2, 3]], [{0, 1}, {2, 3}]),
+            "the arrangement holds unusable entries": ([[2, 0, 0, 9, -1, True, "1"], "0", 1, [], [0, 1]], [{0, 2}, {1, 3}]),
+        }
+        for name, (subjects, expected) in cases.items():
+            with self.subTest(name):
+                self.calls_log.unlink(missing_ok=True)
+                self.script["arrange"] = [{"when": None, "reply": {"subjects": subjects}}]
+                self.save_script()
+
+                self.run_journal("--date", DAY.isoformat())
+
+                [arrangement] = self.calls("arrange")
+                self.assertEqual(
+                    [(item["number"], item["title"]) for item in json.loads(arrangement["material"])["candidates"]],
+                    [(number, f"候補{number}") for number in range(len(cited))],
+                )
+                synthesis = [call["material"] for call in self.calls("synthesize")]
+                self.assertTrue(all(len(material) <= journal.SYNTHESIS_CHARS for material in synthesis))
+                supplied = [{int(item["title"][-1]) for item in json.loads(material)["insights"]} for material in synthesis]
+                self.assertEqual(supplied, expected)
+                document = self.remote_file(DAY_FILE)
+                self.assertEqual(document.count("\n## "), len(cited))
+                for number, (found, quote) in enumerate(cited):
+                    self.assertIn(f"\n## 候補{number}\n", document)
+                    self.assertIn(found, document)
+                    self.assertIn(quote, document)
+
+    def test_an_arrangement_that_cannot_be_read_fails_the_day_before_any_synthesis(self):
+        self.large_day()
+        self.script["arrange"] = [{"when": None, "reply": {"insights": []}}]
         self.save_script()
 
-        self.run_journal("--date", DAY.isoformat())
+        status, _, errors = self.captured("--date", DAY.isoformat())
 
-        synthesis = self.calls("synthesize")
-        self.assertGreater(len(synthesis), 1)
-        self.assertTrue(all(len(call["material"]) <= journal.SYNTHESIS_CHARS for call in synthesis))
-        for call in synthesis[:-1]:
-            self.assertEqual(set(json.loads(call["material"])), {"reduce"})
-        self.assertEqual(set(json.loads(synthesis[-1]["material"])), {"insights"})
-        document = self.remote_file(DAY_FILE)
-        for found, quote in cited:
-            self.assertIn(found, document)
-            self.assertIn(quote, document)
+        self.assertEqual(status, 1)
+        self.assertIn(f"{DAY}: arrange.md: no readable model output in {journal.MODEL_ATTEMPTS} attempts", errors)
+        self.assertEqual(self.calls("synthesize"), [])
+        self.assertFalse((self.journal / DAY_FILE).exists())
 
-    def test_preview_refuses_partial_articles_if_reduction_still_needs_multiple_groups(self):
-        def candidate(label, evidence, round_no):
-            return {
-                **insight(f"{label} revision {round_no}", evidence),
-                "explanation": "x" * (journal.SYNTHESIS_CHARS // 2 - round_no),
-            }
-
-        original = []
-        rules = []
-        for label, evidence in (("first", A_BOUNDARY), ("second", A_FINAL)):
-            item = candidate(label, evidence, 0)
-            original.append(item)
-            for round_no in range(1, journal.REDUCTION_ROUNDS + 1):
-                shorter = candidate(label, evidence, round_no)
-                rules.append({"when": item["title"], "reply": {"insights": [shorter]}})
-                item = shorter
-        self.script["extract"] = self.route(A_BOUNDARY[1], {"insights": original})
-        self.script["synthesize"] = rules
-        self.save_script()
-
-        unused = self.workspace / "no-journal"
-        result = subprocess.run(
-            [sys.executable, str(PACKAGE / "journal.py"), *self.arguments("--preview", "--date", DAY.isoformat(), journal_dir=unused)],
-            capture_output=True, text=True,
-        )
-
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn(f"did not fit one synthesis input within {journal.REDUCTION_ROUNDS} reduction rounds", result.stderr)
-        self.assertEqual(result.stdout, "")
-        self.assertFalse(unused.exists())
-        synthesis = self.calls("synthesize")
-        self.assertEqual(len(synthesis), len(original) * journal.REDUCTION_ROUNDS)
-        self.assertTrue(all(set(json.loads(call["material"])) == {"reduce"} for call in synthesis))
-
-    def test_a_rejected_article_of_a_reduction_round_is_dropped_by_itself_and_the_rest_is_reduced_and_published(self):
-        cited = (A_BOUNDARY, A_INTERIM, A_FINAL, A_BESIDE)
-        padding = "detail " * (journal.SYNTHESIS_CHARS * 2 // 5 // 7)
-        candidates = [{**insight(f"候補{number}", evidence), "explanation": padding} for number, evidence in enumerate(cited)]
-        self.script["extract"] = self.route(A_BOUNDARY[1], {"insights": candidates})
-        # 候補 0 と 1 を受ける最初の縮約の応答だけが、渡していない引用を持つ
+    def test_a_rejected_article_of_one_group_is_dropped_by_itself_and_the_other_groups_are_published(self):
+        self.large_day()
+        # 候補 0 と 1 を受ける最初の組の応答だけが、渡していない引用を持つ
         self.script["synthesize"] = [
             {"when": "候補0", "reply": {"insights": [insight("引用の誤った統合", (A_BOUNDARY[0], "存在しない発言"))]}},
             {"when": None, "merge": "統合された知見"},

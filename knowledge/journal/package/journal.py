@@ -29,7 +29,7 @@ CHUNK_CHARS = 40000
 BACKGROUND_CHARS = 16000
 PIECE_CHARS = 8000
 SYNTHESIS_CHARS = 60000
-REDUCTION_ROUNDS = 4
+MODEL_ATTEMPTS = 3
 MODEL_TIMEOUT_SECONDS = 900
 MODEL_SHUTDOWN_SECONDS = 60
 DIAGNOSTIC_CHARS = 500
@@ -69,6 +69,10 @@ Grounds = dict[str, list[Ground]]
 
 class JournalError(Exception):
     pass
+
+
+class UnreadableOutput(JournalError):
+    """model は応答したが、内容を読めない。同じ入力でも次の応答は読めることがある"""
 
 
 class MemoryCommandError(JournalError):
@@ -372,7 +376,7 @@ def summarize(options: argparse.Namespace, prompt: Path, material: str) -> str:
         raise JournalError(f"{prompt.name}: the model failed with exit {result.returncode}: {model_diagnostic(result.stderr)}")
     summary = result.stdout.strip()
     if not summary:
-        raise JournalError(f"{prompt.name}: the model returned no output: {model_diagnostic(result.stderr)}")
+        raise UnreadableOutput(f"{prompt.name}: the model returned no output: {model_diagnostic(result.stderr)}")
     return summary
 
 
@@ -507,18 +511,29 @@ def extraction_material(session: Session, number: int, total: int, records: list
     return "\n".join(dump(item) for item in [header, *records]) + "\n"
 
 
-def parse_insights(output: str, origin: str) -> list[Any]:
+def parse_reply(output: str, key: str) -> list[Any]:
     text = output.strip()
     fenced = FENCED_JSON.match(text)
     if fenced:
         text = fenced.group(1)
     try:
         data = json.loads(text)
-    except ValueError:
-        raise JournalError(f"{origin}: the model output is not JSON") from None
-    if not isinstance(data, dict) or set(data) != {"insights"} or not isinstance(data["insights"], list):
-        raise JournalError(f"{origin}: the model output is not an object with exactly an insights array")
-    return data["insights"]
+    except ValueError as error:
+        # error は位置と文法の種類だけを持つ。全長と並べれば、途中で切れた応答と文法の誤りを見分けられる
+        raise UnreadableOutput(f"the model output is not JSON: {error} of {len(text)} characters") from None
+    if not isinstance(data, dict) or set(data) != {key} or not isinstance(data[key], list):
+        raise UnreadableOutput(f"the model output is not an object with exactly the array {key}")
+    return data[key]
+
+
+def answer(options: argparse.Namespace, day: date, prompt: Path, material: str, origin: str, key: str) -> list[Any]:
+    """読める応答の配列。読めない応答だけ同じ入力を渡し直し、model が動かない失敗（認証、利用枠、期限）はそのまま伝える"""
+    for attempt in range(1, MODEL_ATTEMPTS + 1):
+        try:
+            return parse_reply(summarize(options, prompt, material), key)
+        except UnreadableOutput as error:
+            print(f"dotfiles-agent-journal: {day}: {origin}: attempt {attempt} of {MODEL_ATTEMPTS}: {error}", file=sys.stderr)
+    raise JournalError(f"{origin}: no readable model output in {MODEL_ATTEMPTS} attempts")
 
 
 def cite(item: Any, grounds: Grounds, supported_only: bool) -> Citation:
@@ -568,7 +583,7 @@ def insight_of(item: Any, grounds: Grounds) -> Insight:
 def ask(
     options: argparse.Namespace, day: date, prompt: Path, material: str, grounds: Grounds, origin: str, kind: str
 ) -> tuple[list[Insight], int]:
-    items = parse_insights(summarize(options, prompt, material), origin)
+    items = answer(options, day, prompt, material, origin, "insights")
     # 応答全体が読めるなら、不正は候補や記事の 1 件に閉じる。その 1 件だけを捨てて残りを採用する
     kept: list[Insight] = []
     reasons: list[str] = []
@@ -612,60 +627,68 @@ def synthesis_item(insight: Insight) -> dict[str, Any]:
     }
 
 
-def listing(items: list[dict[str, Any]], *, reduce: bool = False) -> str:
-    header = '{"reduce": [\n' if reduce else '{"insights": [\n'
-    return header + ",\n".join(dump(item) for item in items) + "\n]}\n"
+def listing(key: str, items: list[dict[str, Any]]) -> str:
+    return f'{{"{key}": [\n' + ",\n".join(dump(item) for item in items) + "\n]}\n"
 
 
-def listing_size(insights: list[Insight]) -> int:
-    return len(listing([synthesis_item(insight) for insight in insights]))
+def arrange(options: argparse.Namespace, day: date, insights: list[Insight]) -> list[list[Insight]]:
+    """候補を主題ごとに、記録の順で分ける。model が挙げない候補は単独の主題とし、どの候補も一つの主題に一度だけ入る"""
+    material = listing("candidates", [
+        {"number": number, "title": insight.title, "finding": insight.finding} for number, insight in enumerate(insights)
+    ])
+    left = dict(enumerate(insights))
+    subjects: dict[int, list[Insight]] = {}
+    for numbers in answer(options, day, PROMPTS / "arrange.md", material, "arrange.md", "subjects"):
+        members = sorted({number for number in numbers if type(number) is int and number in left}) if isinstance(numbers, list) else []
+        if members:
+            subjects[members[0]] = [left.pop(number) for number in members]
+    subjects |= {number: [insight] for number, insight in left.items()}
+    return [subjects[number] for number in sorted(subjects)]
 
 
-def packed(insights: list[Insight]) -> list[list[Insight]]:
-    budget = SYNTHESIS_CHARS - len(listing([]))
+def packed(subjects: list[list[Insight]]) -> list[list[Insight]]:
+    """一回の入力に収まる組。主題は組をまたがず、一つで上限を超える主題だけを複数の組に分ける"""
+    budget = SYNTHESIS_CHARS - len(listing("insights", []))
     groups: list[list[Insight]] = []
-    size = 0
-    for number, insight in enumerate(insights, start=1):
-        cost = len(dump(synthesis_item(insight))) + 2
-        if cost > budget:
-            raise JournalError(f"insight candidate {number} alone exceeds the {SYNTHESIS_CHARS} character synthesis input")
-        if not groups or size + cost > budget:
-            groups.append([])
-            size = 0
-        groups[-1].append(insight)
-        size += cost
+    room = 0
+    for subject in subjects:
+        costs = [len(dump(synthesis_item(insight))) + 2 for insight in subject]
+        if max(costs) > budget:
+            raise JournalError(f"an insight candidate alone exceeds the {SYNTHESIS_CHARS} character synthesis input")
+        if room < sum(costs) <= budget:
+            room = 0
+        for insight, cost in zip(subject, costs):
+            if cost > room:
+                groups.append([])
+                room = budget
+            groups[-1].append(insight)
+            room -= cost
     return groups
 
 
-def merge(options: argparse.Namespace, day: date, insights: list[Insight], *, reduce: bool) -> tuple[list[Insight], int]:
+def merge(options: argparse.Namespace, day: date, insights: list[Insight]) -> tuple[list[Insight], int]:
     grounds: Grounds = {}
     for insight in insights:
         for citation in insight.evidence:
             grounds.setdefault(citation.source, []).append(Ground(citation.quote, citation.current, insight.status == "supported"))
-    material = listing([synthesis_item(insight) for insight in insights], reduce=reduce)
+    material = listing("insights", [synthesis_item(insight) for insight in insights])
     return ask(options, day, PROMPTS / "synthesize.md", material, grounds, "synthesize.md", "articles")
 
 
 def synthesize(options: argparse.Namespace, day: date, insights: list[Insight]) -> tuple[list[Insight], int]:
-    rounds = 0
+    if not insights:
+        return [], 0
+    groups = packed([insights])
+    if len(groups) > 1:
+        # 主題の数に上限はなく、日の全体を一回の入力へ縮めることは保証できない。同じ主題を同じ組に置けば、組ごとの編集で足りる
+        groups = packed(arrange(options, day, insights))
+    articles: list[Insight] = []
     dropped = 0
-    while insights:
-        groups = packed(insights)
-        if len(groups) == 1:
-            articles, rejected = merge(options, day, groups[0], reduce=False)
-            return articles, dropped + rejected
-        if rounds == REDUCTION_ROUNDS:
-            raise JournalError(f"the insight candidates did not fit one synthesis input within {REDUCTION_ROUNDS} reduction rounds")
-        rounds += 1
-        merged: list[Insight] = []
-        for group in groups:
-            kept, rejected = merge(options, day, group, reduce=True)
-            merged += kept
-            dropped += rejected
-        if listing_size(merged) >= listing_size(insights):
-            raise JournalError("the reduction of the insight candidates did not shrink them")
-        insights = merged
-    return [], dropped
+    for group in groups:
+        kept, rejected = merge(options, day, group)
+        articles += kept
+        dropped += rejected
+    return articles, dropped
 
 
 def prose(text: str) -> str:

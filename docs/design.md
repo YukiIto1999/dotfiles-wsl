@@ -34,14 +34,13 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 | `~/.omp/agent/managed.yml`（`agents/module.nix`が生成） | mainとsubagentの全session | 全sessionに効かせるOMPの設定。subagentの役割ごとのMCP server（`task.agentMcp`）、一覧に載せないskill（`skills.manualSkills`）、他のsessionを壊すbashの形の拒否（`bashInterceptor`）。名前は宣言したserverとskillにbuild時に照らす。wrapperが`PI_CONFIG_FILES`で渡し、利用者とOMPが書き換える`config.yml`より優先する（拒否のpatternは`config.yml`のpatternの前に足される） |
 | `docs/tools.md` | 必要な節だけ読まれる | この環境の道具の使い方の条件（browser、Windowsの画面、GitHubの複数account、診断） |
 | skill | 一覧は毎request、本文は読まれたとき | modelの既定では利用者の水準に届かない仕事の基準（`ja-writing`、`ui-design`）、指示の評価（`agent-eval`）、upstreamの道具別の手順 |
-| hook | 決まった操作のたび | commit件名の形式と秘密情報の混入、pushで初めて公開するcommitのうち同じpushのcommitを直すもの（`toolchain/git/`）。文書より確実に効く |
+| hook | 決まった操作のたび | commit件名の形式と秘密情報の混入（`toolchain/git/`）。文書より確実に効く |
 | architecture-standard | `standard-apply`から読まれたとき | 設計、code、文書の規律。dotfilesはその写しを持たない |
 | Hindsight | 最初の依頼と明示の想起 | 利用者の決定と、文書にない知見 |
 
 - skillのdescriptionは全文が一覧に載り、mainとsubagentの毎requestのtokenになる。短く書き、使われないskillは`skills.manualSkills`で一覧から外す（`/skill:<name>`と`skill://<name>`では使える）。外した9件は2026-11-16〜12-15に一度も読まれなかった。
 - subagentのMCPを役割で絞るのは、許したserverの道具の定義がすべてsubagentの最初の文脈に載るため。同じ期間に一度も呼ばれなかったgithubの二つ目と三つ目、memlabの定義だけで約4.9k tokenだった。
 - bashの拒否は、AGENTS.mdの「他のセッションのプロセスや作業木を止めたり消したりしない」が文書では守られなかった形を止める。2026-12-08に他のsessionのprocessが強制終了され、12-10に他のsessionの`/tmp`の調査資料が消された（session `01a25349`）。同じ期間のcommandに当てると、プログラム名で始まる`pkill`と`killall`が412件中85件、`/tmp`直下のglobの`rm`が77件、`/tmp`起点の`find`の削除が7件、`push --no-verify`が1件止まる。止める形は自分のPIDや`mktemp -d`の場所を指せば同じ目的を果たせるものに限り、止める前に代わりの操作を示す。
-- pre-pushが公開前の直しを拒むのは、pushの前に履歴を整えよという訂正が2026-11-16〜12-15に19 sessionで32件あり、週ごとに10、9、4、6、3件と続いたため。直すcommitかどうかは件名でなく、`fix:`と`revert:`が書き換えた行のblameで決め、公開済みのcommitを直す正当な`fix:`は通す。公開済みの履歴を書き換えたforce pushでは、上書きされる側に同じpatchがあるcommitを公開済みとして扱う。2026-12-20に、証拠から取得元のIPを消すfilter-repoの書き換えが、書き換える前から公開済みだった`fix:`を同じpushの直しとして拒まれたため。
 - 2026-11-27〜12-02の記録では、skillの読み方がmodelで大きく違った（1,000 tool呼出しあたりGPTは67.7回、Opusは2.4回）。GPTは同じskillを読み直し（main sessionの74%）、Opusは文書の案内があってもほとんど読まない。必ず効かせたいことはskillだけに置かず、AGENTS.md、RULES.md、rule、hookのどれかに置く。
 - 指示やskillを変えるときは、変更前後を`agent-eval`で新しいsessionに走らせて比べる。書いてあることと効いていることは別である。
 
@@ -76,7 +75,8 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 
 - **session終了の検証gateとT1証跡**: 再指示4,198件、そのうち4,077件は作業のない応答。gateを満たすこと自体が目的になった事例があり、欠陥を捕まえた事例は見つからなかった。検証は各projectのcommandを直接実行し、依頼の成果ごとに報告する。
 - **資源の入場制御**（acceptance/deep、`capped-run`、`workload-run`）: 未起動140回、待ち合計47.7時間。hostは cgroup の上限と systemd-oomd で守り、仕事を待たせない。
-- **全repo共通のpre-pushでのtestとbuild**: pushに1,000秒〜3時間かかった。共通のpre-pushは公開する履歴の形だけを調べる。repo固有の`.githooks`は、利用者が信頼を与えたrepoで従来どおり動く。
+- **全repo共通のpre-pushでのtestとbuild**: pushに1,000秒〜3時間かかった。repo固有の`.githooks`は、利用者が信頼を与えたrepoで従来どおり動く。
+- **同じpushのcommitを直す`fix:`を拒むpre-push**: `fix:`が書き換えた行のblameだけで「直し」を決めていたため、2026-12-24のarg-captureの94 commitのpushで、目的の別なcommitがたまたま同じpushの書いた行に触れたもの（約12件）と、生成元を変えるたびに必ず書き換わる生成物のhashまで拒み、畳めば目的が混ざる履歴を求めた。履歴を整えるかはpushの前に判断する。
 - **session supervisor、GC rootの保護、session台帳**: 起動1回に約10秒と321 process。OMP 19の共有daemonを1つのsessionの終了で殺す所有の衝突もあった。
 - **MCP gatewayと常駐front**: OMPがserverを必要時に起動し、共有し、5分で止める。常駐約0.85 GBを使わない。
 - **registry群**（capability、managed artifact、health observation、CLI）と437項目のdoctor: 消費者のいない間接層と、常に失敗する警報だった。

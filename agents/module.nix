@@ -266,7 +266,7 @@ let
         {
           pattern = ''^\s*git\s+(?:-[Cc]\s+\S+\s+)*push\s(?:.*\s)?--no-verify(?:\s|$)'';
           tool = "bash";
-          message = "--no-verify は pre-push の検査を飛ばします。拒否の理由を直してから push してください。";
+          message = "--no-verify は repository の pre-push（.githooks）の検査を飛ばします。拒否の理由を直してから push してください。";
         }
       ];
     };
@@ -282,7 +282,7 @@ let
     # 当たらない送信: eval の道具、python の urllib や requests、python -m などで project の送信のコードを動かす場合、
     # curl -K で option を file から渡す場合、sh -c の文字列の中で ; の後に置いた curl、gh pr create などの gh の下位 command、
     # GitHub の MCP の道具。
-    # git push は入れない。同じ期間に 56 件あり、pre-push の検査があり、利用者が頼んで行うことが多い。
+    # git push は入れない。同じ期間に 56 件あり、利用者が頼んで行うことが多い。
     # 承認を求める例と通す例は bash-interceptor.test.ts にあり、nix flake check の bash-interceptor が照らす
     bash.patterns =
       map (match: {

@@ -5,6 +5,7 @@ let
   containersSlice = "${lib.removeSuffix ".slice" cfg.memory.supportSlice}-containers.slice";
   reservedSpace = "10GB";
   unsharedMaxUsedSpace = "30GB";
+  temporaryMounts = "docker-mounts";
 in
 {
   users.users.${cfg.username}.extraGroups = [ "docker" ];
@@ -38,6 +39,17 @@ in
       };
       # docker の既定の system.slice は基盤の service と同じ上限なしの配置になるため既定のままは不可
       cgroup-parent = containersSlice;
+    };
+  };
+  # dockerd は container の作成のたびに image の中身を起動時の TMPDIR の下へ一時にマウントする。/tmp に置くと、
+  # /tmp を再帰で監視する process が中を走査する間の unmount が EBUSY になり、作成が 500 で失敗してマウントも残る。
+  # root だけが入れる場所に置く。停止時に消さないのは、残ったマウントの中まで削除が及ばないようにするため
+  systemd.services.docker = {
+    environment.TMPDIR = "/run/${temporaryMounts}";
+    serviceConfig = {
+      RuntimeDirectory = temporaryMounts;
+      RuntimeDirectoryMode = "0700";
+      RuntimeDirectoryPreserve = true;
     };
   };
   virtualisation.oci-containers.backend = "docker";

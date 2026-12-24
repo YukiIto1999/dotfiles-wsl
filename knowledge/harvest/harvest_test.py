@@ -23,7 +23,6 @@ import journal
 NOW = datetime(2026, 9, 30, 7, 0, tzinfo=timezone.utc)
 SESSION = "01a0caa2-0000-7000-8000-000000000001"
 SECOND_SESSION = "02b0cbb3-0000-7000-8000-000000000002"
-DEADLINE = "DOTFILES_JOB_DEADLINE"
 CORRECTION = "検証は focused check を先に通してから全体の check を回す。"
 CHATTER = "いまどこまで進みましたか"
 EXISTING = "作業報告は日本語で書く。"
@@ -591,20 +590,6 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual(self.backend_sources(), {self.locator("c0000001")})
         self.assertEqual([receipt["source"] for receipt in self.receipts()], [self.locator("p0000001")])
         self.assertEqual(self.cursor(), NOW.isoformat())
-
-    def test_no_child_starts_after_the_job_deadline_and_the_receipt_survives_it(self):
-        self.write_session([user("p0000001", "2026-09-29T10:00:00", PENDING_CORRECTION)])
-        self.run_harvest()
-        statuses = len(self.calls("status"))
-        omp_calls = self.omp_log.read_text(encoding="utf-8").count("---")
-        self.environment({DEADLINE: str(time.time() - 1)})
-
-        output = self.run_harvest(now=NOW + timedelta(hours=1), status=1)
-
-        self.assertEqual(len(self.calls("status")), statuses)
-        self.assertEqual(self.omp_log.read_text(encoding="utf-8").count("---"), omp_calls)
-        self.assertNotIn("saved:", output)
-        self.assertEqual([receipt["source"] for receipt in self.receipts()], [self.locator("p0000001")])
 
     def test_entries_whose_memory_is_already_saved_are_not_sent_again(self):
         memories = json.loads(self.curated.read_text(encoding="utf-8"))

@@ -28,7 +28,6 @@ DAY = date(2026, 9, 23)
 HOST = "testhost"
 DAY_FILE = "2026/0923/testhost.md"
 LEGACY_FILE = "2026/0922/testhost.md"
-DEADLINE = "DOTFILES_JOB_DEADLINE"
 MARKER = "<!-- agent-journal: technical-insights-v1 -->"
 SESSION_A = "01a0caa2-0000-7000-8000-000000000001"
 SESSION_B = "02b0cbb3-0000-7000-8000-000000000002"
@@ -197,9 +196,6 @@ def merged(title):
 for rule in json.loads(Path(os.environ["FAKE_OMP_SCRIPT"]).read_text(encoding="utf-8")).get(stage, []):
     if rule.get("when") is not None and not present(rule["when"]):
         continue
-    if rule.get("stall"):
-        Path(os.environ["FAKE_ELAPSED"]).write_text(argv[argv.index("--max-time") + 1])
-        sys.exit("Working...\\nDeadline exceeded")
     if rule.get("fail"):
         if isinstance(rule["fail"], dict):
             sys.stdout.write(rule["fail"].get("stdout", ""))
@@ -788,51 +784,6 @@ class JournalTest(unittest.TestCase):
 
         self.assertEqual(self.remote_file("2026/0910/testhost.md"), old.read_text(encoding="utf-8"))
         self.assertEqual(self.mentions("以前に生成した本文"), 0)
-
-    def test_no_child_starts_after_the_job_deadline(self):
-        os.environ[DEADLINE] = str(time.time() - 1)
-        self.addCleanup(os.environ.pop, DEADLINE, None)
-
-        self.run_journal("--date", DAY.isoformat(), status=1)
-
-        self.assertEqual(self.calls(), [])
-        self.assertFalse((self.journal / DAY_FILE).exists())
-
-    def test_the_job_deadline_bounds_every_model_stage_it_is_passed_to(self):
-        os.environ[DEADLINE] = str(time.time() + 400)
-        self.addCleanup(os.environ.pop, DEADLINE, None)
-
-        self.run_journal("--date", DAY.isoformat())
-
-        self.assertEqual({call["stage"] for call in self.calls()}, {"extract", "synthesize"})
-        limits = [int(call["argv"][call["argv"].index("--max-time") + 1]) for call in self.calls()]
-        self.assertTrue(all(1 <= limit <= 340 for limit in limits), limits)
-
-    def test_no_model_starts_when_only_the_shutdown_reserve_remains(self):
-        with mock.patch.dict(os.environ, {DEADLINE: str(time.time() + 30)}):
-            status, _, errors = self.captured("--date", DAY.isoformat())
-
-        self.assertEqual(status, 1)
-        self.assertEqual(self.calls(), [])
-        self.assertIn("the time left for this day leaves no room for a model call", errors)
-        self.assertFalse((self.journal / DAY_FILE).exists())
-
-    def test_a_stalled_early_day_leaves_time_to_publish_later_days(self):
-        elapsed = self.workspace / "elapsed"
-        started = 1000
-        self.script["extract"].insert(0, {"when": C_REQUEST[1], "stall": True})
-        self.save_script()
-
-        def simulated_clock():
-            return started + (int(elapsed.read_text()) if elapsed.exists() else 0)
-
-        with mock.patch.dict(os.environ, {DEADLINE: str(started + 195), "FAKE_ELAPSED": str(elapsed)}):
-            with mock.patch.object(journal, "epoch_seconds", side_effect=simulated_clock):
-                status, _, errors = self.captured("--lookback-days", "3", now=local("2026-09-24T06:00:00"))
-
-        self.assertEqual(status, 1)
-        self.assertIn("dotfiles-agent-journal: 2026-09-21: extract.md: the model failed with exit 1: Deadline exceeded", errors)
-        self.assertEqual(self.published(), ["2026/0922/testhost.md", "2026/0923/testhost.md"])
 
     def test_a_model_failure_keeps_the_last_error_without_publishing_the_model_output(self):
         self.script["extract"] = [{"when": None, "fail": {

@@ -594,6 +594,27 @@ class RuntimeContract(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {"allowed": [False, True]})
 
+    def test_validate_allows_systemd_instance_names_but_not_addresses_that_resemble_them(self):
+        allowed = [
+            "oomd が `user@1000.service/init.scope` を停止した",
+            "user@1000.serviceの停止で全セッションが止まる。",
+            "It restarted user@1000.service.",
+            "/etc/systemd/system/user@1000.service.d/override.conf",
+            "sshd@host.example.invalid.service と backup@daily.timer と agent@1.socket と watch@a.path",
+        ]
+        rejected = [
+            "owner@1000.service.example.invalid",
+            "owner@1000.service.d.example.invalid",
+            "owner@example.services",
+            "owner@service-desk.invalid",
+            "owner@example.target",
+            "user@1000.service の担当は owner@example.invalid",
+            "https://synthetic-user:synthetic-pass@1000.service/",
+        ]
+        result = self.validate({"texts": allowed + rejected})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"allowed": [True] * len(allowed) + [False] * len(rejected)})
+
     def test_validate_answers_a_long_safe_url_within_a_bounded_time(self):
         result = self.validate(
             {"texts": ["https://example.invalid" + ":" * LONG_URL_COLONS, "https://synthetic-user:synthetic:pass@example.invalid/"]},

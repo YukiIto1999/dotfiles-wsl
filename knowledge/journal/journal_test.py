@@ -333,7 +333,9 @@ def wait_for(path: Path, process: subprocess.Popen) -> str:
 
 class JournalTest(unittest.TestCase):
     def setUp(self):
-        self.workspace = Path(tempfile.mkdtemp(prefix="agent-journal-test-"))
+        workspace = tempfile.TemporaryDirectory(prefix="agent-journal-test-")
+        self.addCleanup(workspace.cleanup)
+        self.workspace = Path(workspace.name)
         os.environ["GIT_CONFIG_GLOBAL"] = str(self.workspace / "gitconfig")
         (self.workspace / "gitconfig").write_text("[init]\n\tdefaultBranch = main\n")
         for key, value in {

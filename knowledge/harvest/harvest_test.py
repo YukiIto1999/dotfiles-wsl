@@ -230,7 +230,9 @@ harvest.store_state(target, {"since": "2026-09-30T00:00:00+00:00", "pending": []
 
 class HarvestTest(unittest.TestCase):
     def setUp(self):
-        self.workspace = Path(tempfile.mkdtemp(prefix="memory-harvest-test-"))
+        workspace = tempfile.TemporaryDirectory(prefix="memory-harvest-test-")
+        self.addCleanup(workspace.cleanup)
+        self.workspace = Path(workspace.name)
         self.project = self.workspace / "projects" / "sample"
         self.project.mkdir(parents=True)
         self.other_project = self.workspace / "projects" / "other"

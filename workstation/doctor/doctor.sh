@@ -72,7 +72,8 @@ if [ -n "$slice_cgroup" ]; then
       *" omp "*) continue ;;
     esac
     # The OMP worker daemon is shared by all sessions and stays in the scope of the session that started it.
-    if xargs -r -I{} cat /proc/{}/cmdline <"$procs" 2>/dev/null | tr '\0' ' ' | grep -q __omp_worker_daemon; then
+    # A session that is still starting runs the dotfiles-omp wrapper until it execs omp.
+    if xargs -r -I{} cat /proc/{}/cmdline <"$procs" 2>/dev/null | tr '\0' ' ' | grep -q -e __omp_worker_daemon -e '-dotfiles-omp '; then
       continue
     fi
     # heavy-run の走行は自分の scope に agent を持たず、呼び手の cgroup を HEAVY_RUN_OWNER に持つ。呼び手に process が残る間は走行中

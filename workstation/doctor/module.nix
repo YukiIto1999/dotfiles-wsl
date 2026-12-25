@@ -10,6 +10,7 @@ let
     "@dotfilesDir@" = cfg.dotfilesDir;
     "@minimumFreeGiB@" = toString cfg.nix.minimumFreeGiB;
     "@hindsightUrl@" = "http://127.0.0.1:3111";
+    "@ompBrokerUrl@" = config.dotfiles.agents.ompBrokerUrl;
     "@standardDir@" = cfg.standardDir;
   };
   doctor = pkgs.writeShellApplication {

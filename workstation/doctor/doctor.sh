@@ -5,6 +5,7 @@ set -uo pipefail
 repo=@dotfilesDir@
 minimum_free_gib=@minimumFreeGiB@
 hindsight_url=@hindsightUrl@
+omp_broker_url=@ompBrokerUrl@
 standard_dir=@standardDir@
 
 failures=0
@@ -116,7 +117,14 @@ else
   fail "Hindsight does not answer at $hindsight_url" "systemctl status docker-hindsight.service"
 fi
 
-# 9. Scheduled jobs (agent jobs, updates, project checks): a failed last run is a failure until the next success.
+# 9. The auth broker refreshes the OMP logins. Sessions started while it is down fall back to agent.db.
+if curl -fsS -m 5 "$omp_broker_url/v1/healthz" >/dev/null 2>&1; then
+  pass "OMP auth broker answers at $omp_broker_url"
+else
+  fail "OMP auth broker does not answer at $omp_broker_url" "journalctl --user -u omp-auth-broker -n 50; systemctl --user restart omp-auth-broker"
+fi
+
+# 10. Scheduled jobs (agent jobs, updates, project checks): a failed last run is a failure until the next success.
 #    Result is reset to success when a deploy reloads the unit, while ExecMainStatus keeps the last exit code.
 for unit in $(systemctl --user list-units --all --no-legend --plain 'dotfiles-*.service' 2>/dev/null | awk '{print $1}'); do
   result=$(systemctl --user show -P Result "$unit")
@@ -129,7 +137,7 @@ for unit in $(systemctl --user list-units --all --no-legend --plain 'dotfiles-*.
   fi
 done
 
-# 10. Every deployed skill resolves, and the architecture-standard skills resolve into the checkout whose text the agents read.
+# 11. Every deployed skill resolves, and the architecture-standard skills resolve into the checkout whose text the agents read.
 skills="$HOME/.omp/agent/skills"
 broken=$(find "$skills" -mindepth 1 -maxdepth 1 -xtype l -printf '%f ' 2>/dev/null)
 stale=""

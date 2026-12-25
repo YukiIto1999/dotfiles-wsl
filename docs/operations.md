@@ -56,7 +56,7 @@ Windows の `.wslconfig` はこのrepoからは書き換えない。`dotfiles-ws
 ## 更新
 
 - flake input: `nix flake update [INPUT]` → `nix flake check --keep-going` → commit → `dotfiles-rebuild`。
-- OMP と agy: `dotfiles-omp-update.timer` と `dotfiles-agy-update.timer` が毎日 profile（`~/.local/state/nix/profiles/omp`、`~/.local/state/nix/profiles/agy`）を llm-agents.nix の最新へ更新し、起動確認に失敗すれば元へ戻す。手動では `systemctl --user start dotfiles-omp-update.service`（agy は `dotfiles-agy-update.service`）。profile が無い間は flake input `llm-agents` の固定版で起動する。agy の自己更新は止めている。
+- OMP と agy: `dotfiles-omp-update.timer` と `dotfiles-agy-update.timer` が毎日 profile（`~/.local/state/nix/profiles/omp`、`~/.local/state/nix/profiles/agy`）を llm-agents.nix の最新へ更新し、起動確認に失敗すれば元へ戻す。手動では `systemctl --user start dotfiles-omp-update.service`（agy は `dotfiles-agy-update.service`）。OMP の版が変わると、auth broker も同じ版で起動し直す。profile が無い間は flake input `llm-agents` の固定版で起動する。agy の自己更新は止めている。
 - architecture-standard の skill: agent が本文を読む checkout（`~/environment/architecture-standard`）へ link しているので、checkout の更新がそのまま次の読込から効く。
 
 ## 長い仕事と中断からの再開
@@ -102,4 +102,5 @@ sparse VHD（`wsl.exe --manage <distro> --set-sparse true`）は使わない。W
 - **WSL で名前解決が遅い・失敗する**: `resolvectl status` で今使っている上流（Current DNS Server）を見る。公開 resolver に切り替わっていれば、DNS tunneling が応答していなかったことを示す。`resolvectl statistics` でキャッシュの当たり、`resolvectl query <名前>` で応答の出所（cache か network か）と所要時間を確かめる。tunneling が戻っていれば `sudo systemctl restart systemd-resolved` で先頭の上流から使い直させる。
 - **記憶が返らない・保存できない**: `curl http://127.0.0.1:3111/health` と `systemctl status docker-hindsight.service`。保存は Hindsight 自身の LLM 抽出を通るため、その provider の利用枠が尽きると `retain_failed` になる。
 - **project の定時の照合が失敗する**: `journalctl --user -u dotfiles-check-<名前> -n 50`。`dotfiles.toolchain.projectChecks` が、commit の受入では判定しない外の状態（contract-generator では生成物が固定した依存の registry での取り下げ）を project の checkout で毎日照合する。終了 status 75 は registry が答えなかったことを示し、1 時間おきにやり直して、12 時間に 4 回の起動を超えたら失敗のまま次の定時の起動を待つ。それ以外の失敗は照合の内容の失敗で、直し方は project の CONTRIBUTING.md が持つ。直したら `systemctl --user start dotfiles-check-<名前>.service` で照合し直す。
+- **OMP の認証が失敗する・切れる**: doctor の auth broker の項目と `journalctl --user -u omp-auth-broker -n 50` を見る。broker が止まっていれば `systemctl --user restart omp-auth-broker` で起動し直す。止まっている間に始めた session は `agent.db` を直接使い、先に始めていた session は broker が戻れば続く。`/login` は broker を通して `agent.db` に保存され、ほかの session にも届く。broker を使わずに起動するときは `OMP_AUTH_BROKER_URL= omp` とする。broker をやめるときは `agents/module.nix` の宣言を外して `dotfiles-rebuild` し、broker につないでいた session を開き直す。どちらも login し直す必要は無い。
 - **日誌・収穫が失敗する**: `journalctl --user -u dotfiles-agent-journal -n 50`。model の認証（401）か利用枠（429）かを区別する。401 は、OMP の認証 DB（`~/.omp/agent/agent.db`）に残った古い key が先に選ばれて起きることがある（2026-11 に OpenCode Go で発生）。古い資格情報を OMP の認証設定から外す。日誌の `attempt 1 of 3` の行は、model の応答が読めず（空、JSON でない、途中で切れた）、同じ入力を渡し直したことを示す。3 回とも読めなければその日は `no readable model output` で失敗し、次の起動が過去 7 日の未公開の日をやり直す。

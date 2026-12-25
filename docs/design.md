@@ -105,6 +105,9 @@ Orcaのpane → bash -l → omp（wrapper）→ systemd-run --user --scope（age
 
 - wrapperはscopeへ入れるだけで、終了時に子processを殺さない。scopeはmemoryの会計と上限のためにある。
 - turn、session、subagent、bash job、取消、再開はOMPが持つ。
+- OMPのloginは、常駐する`omp-auth-broker.service`（`omp auth-broker serve`、127.0.0.1だけで待ち受ける）が更新し、sessionはbrokerから受け取る。各sessionが`agent.db`のtokenを直接更新していた2026-12-21〜25には、更新が741回`database is locked`で失敗した。`agent.db`を他の書き込みが1.5秒ずつ塞ぐ中で12個のOMPを同時に2回起動した計測では、直接の更新は24回中11回が認証なしで止まり、broker経由は24回とも成功した。
+- brokerは専用のDBに分けず、sessionと同じ`agent.db`を使う。写しを分けると、片方が更新したrefresh tokenでもう片方のloginが無効になる。同じDBなら、brokerを知らない古いsessionと並んで動き、brokerを止めても再loginなしでsessionが直接の更新へ戻る。
+- wrapperは、利用者の既定の設定で起動し、brokerが答えるときだけ`OMP_AUTH_BROKER_URL`を渡す。設定directoryやprofileを変えた起動（隔離した評価など）には渡さない。
 - WSLの停止などで落ちたsessionは、開き直すと途中のturnから続く。Orcaはpaneを`omp --resume <session file>`で開き直し、OMPの`--resume`は開くだけで続けないので、wrapperがその形だけを`--restore`へ置き換える。続けるのは落ちたturnとそのsubagentだけで、終わったturn、失敗したturn、利用者が止めたturnは続けない。落ちた時に動いていた操作は結果不明としてmodelに渡るが、OMPの文書は、一つの応答の操作がすべて切れていれば応答ごと走らせ直すと書く。一度きりであることは保証されないので、繰り返せない操作（送信、課金、登録）の最中に落ちたsessionは`omp -r <session file>`で続けずに開き、反映先を確かめてから続ける。同じ時に落ちたsessionは一斉に走り始めるが、hostは`agents.slice`の上限が守る。
 - OMPの共有daemon（LSP、MCPを持つ）は最初に起動したsessionのscopeに入るが、そのsessionが終わっても止まらない。
 - clientが終わった後もscopeに残ったprocessは`dotfiles-doctor`が示す。MSBuildのnode再利用は環境変数で止めている（14時間残った例がある）。

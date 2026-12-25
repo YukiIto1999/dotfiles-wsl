@@ -314,6 +314,13 @@ let
     exec ${lib.getExe pkgs.chromium} "$@"
   '';
 
+  # session ごとの OMP が agent.db の token を更新し合い、2026-12-21〜25 に refresh が 741 回 `database is locked` で
+  # 失敗した。token は常駐の broker だけが更新し、session は broker から受け取る。broker も同じ agent.db を使うので、
+  # broker が居なければ session は今までどおり agent.db を直接使える
+  ompBrokerAddress = "127.0.0.1:8765";
+  ompBrokerUrl = "http://${ompBrokerAddress}";
+  ompBrokerUnit = "omp-auth-broker";
+
   # 日次の更新が検証済みの世代を置く profile を優先し、無ければ flake の固定版を使う。
   # package の bin/omp は本体の native library のために LD_LIBRARY_PATH を足し、agent が起動する command、
   # MCP server、browser にも漏らした。別の glibc で build された pulseaudio などを読み込み、Chromium や qemu が
@@ -333,6 +340,17 @@ let
     # 呼び出し側が PI_CONFIG_FILES を置いたとき（空を含む）は、管理する設定を足さずにその指定に従う
     if [ -z "''${PI_CONFIG_FILES+set}" ] && [ -f ${lib.escapeShellArg ompManagedPath} ]; then
       export PI_CONFIG_FILES=${lib.escapeShellArg ompManagedPath}
+    fi
+    # broker は利用者の既定の設定で動く OMP にだけ渡す。別の設定 directory や profile へは、親の session から継いだ URL も外す。
+    # 呼び出し側が別の broker を指定したときは、その指定に従う
+    if [ "''${OMP_AUTH_BROKER_URL-${ompBrokerUrl}}" = ${ompBrokerUrl} ]; then
+      unset OMP_AUTH_BROKER_URL
+      case " $*" in *" --profile"*) profile=1 ;; *) profile= ;; esac
+      if [ -z "$profile''${PI_CODING_AGENT_DIR-}''${PI_CONFIG_DIR-}''${OMP_PROFILE-}''${PI_PROFILE-}" ] &&
+        [ "$HOME" = ${lib.escapeShellArg ws.homeDir} ] && [ -r "$HOME/.omp/auth-broker.token" ] &&
+        ${lib.getExe pkgs.curl} -fs -m 2 -o /dev/null ${ompBrokerUrl}/v1/healthz; then
+        export OMP_AUTH_BROKER_URL=${ompBrokerUrl}
+      fi
     fi
     if [ -x "$package/lib/omp/omp" ]; then
       exec "$package/lib/omp/omp" "$@"
@@ -437,6 +455,7 @@ let
       profile,
       package,
       check,
+      onChange ? "",
     }:
     pkgs.writeShellApplication {
       name = "dotfiles-${name}-update";
@@ -447,6 +466,7 @@ let
       ];
       text = ''
         profile=${lib.escapeShellArg profile}
+        before=$(readlink -f -- "$profile" || true)
         mkdir -p -- "$(dirname -- "$profile")"
         if [ -e "$profile" ]; then
           existed=1
@@ -464,6 +484,10 @@ let
           fi
           exit 1
         fi
+        if [ "$(readlink -f -- "$profile")" != "$before" ]; then
+          echo "dotfiles-${name}-update: switched to $(readlink -f -- "$profile")"
+          ${onChange}
+        fi
         nix profile wipe-history --profile "$profile" --older-than 14d
       '';
     };
@@ -473,6 +497,8 @@ let
       profile = ompProfile;
       package = "omp";
       check = ''PI_SKIP_VERSION_CHECK=1 "$profile/bin/omp" --version'';
+      # broker は起動した時の版で動き続けるので、session と同じ版で起動し直す
+      onChange = "${systemd}/bin/systemctl --user try-restart ${ompBrokerUnit}.service";
     };
     agy = profileUpdate {
       name = "agy";
@@ -504,10 +530,15 @@ in
       readOnly = true;
       description = "scope を作らずに OMP を起動する実行ファイル。agents.slice の中で既に動く job が使う。";
     };
+    ompBrokerUrl = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      description = "OMP の auth-broker の URL。";
+    };
   };
 
   config = {
-    dotfiles.agents.ompExecutable = ompExecutable;
+    dotfiles.agents = { inherit ompExecutable ompBrokerUrl; };
 
     assertions = [
       {
@@ -565,17 +596,34 @@ in
         // skillFiles ".omp/agent/skills"
         // skillFiles ".gemini/config/skills";
 
-        systemd.user.services = lib.mapAttrs' (
-          name: update:
-          lib.nameValuePair "dotfiles-${name}-update" {
-            Unit.Description = "${name} を最新へ更新";
-            Service = {
-              Type = "oneshot";
-              Environment = [ "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt" ];
-              ExecStart = lib.getExe update;
+        systemd.user.services =
+          lib.mapAttrs' (
+            name: update:
+            lib.nameValuePair "dotfiles-${name}-update" {
+              Unit.Description = "${name} を最新へ更新";
+              Service = {
+                Type = "oneshot";
+                Environment = [ "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt" ];
+                ExecStart = lib.getExe update;
+              };
+            }
+          ) agentUpdates
+          // {
+            ${ompBrokerUnit} = {
+              Unit.Description = "OMP の認証情報を更新して session へ配る auth-broker";
+              Service = {
+                Environment = [ "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt" ];
+                # 認証する provider はすべて組込みなので、extension は読み込まない
+                ExecStart = "${ompExecutable} auth-broker serve --bind=${ompBrokerAddress} --no-extensions";
+                Restart = "always";
+                RestartSec = 5;
+                # broker は停止の合図の後、進行中の refresh の保存を最大 125 秒待つ。その前に殺すと、使用済みの refresh token が残る
+                TimeoutStopSec = 140;
+                ManagedOOMPreference = "avoid";
+              };
+              Install.WantedBy = [ "default.target" ];
             };
-          }
-        ) agentUpdates;
+          };
         systemd.user.timers = lib.mapAttrs' (
           name: _:
           lib.nameValuePair "dotfiles-${name}-update" {

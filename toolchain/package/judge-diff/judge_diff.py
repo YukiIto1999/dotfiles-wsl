@@ -68,7 +68,7 @@ class GitError(Exception):
 
 
 def git(*args, check=True, stdin=None):
-    p = subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, text=True, input=stdin)
+    p = subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, text=True, errors="replace", input=stdin)
     if check and p.returncode != 0:
         lines = p.stderr.strip().splitlines()
         raise GitError(lines[0] if lines else f"git {' '.join(args)} failed")

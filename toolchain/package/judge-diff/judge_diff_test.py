@@ -57,6 +57,16 @@ class JudgeDiffTest(unittest.TestCase):
         short = self.git("rev-parse", "--short", base)
         self.assertEqual(self.judge(base), f"judge-diff: 候補なし（比較元 {short}）\n")
 
+    def test_a_file_that_is_not_utf8_is_still_judged(self):
+        test = self.repo / "tests/AppTests.cs"
+        test.parent.mkdir()
+        test.write_bytes("// 今の動作\nAssert.Equal(3, Add(1, 2));\n".encode("cp932"))
+        base = self.commit({"src/app.cs": "int x = 1;\n"})
+        test.write_bytes("// 直した動作\nAssert.Equal(4, Add(1, 2));\n".encode("cp932"))
+        out = self.judge(base)
+        self.assertIn("tests/AppTests.cs", out)
+        self.assertIn("Assert.Equal(3, Add(1, 2));", out)
+
     def test_formatter_split_of_an_assertion_is_not_a_change(self):
         base = self.commit({"src/app.test.ts": "test('a', () => {\n  expect(compute(1, 2)).toBe(3);\n});\n"})
         self.write("src/app.test.ts", "test('a', () => {\n  expect(compute(1, 2))\n    .toBe(3);\n});\n")

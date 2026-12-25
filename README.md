@@ -21,10 +21,10 @@ WSL2 上の NixOS で、AI agent と一緒に開発するための個人用の�
 ## よく使う操作
 
 ```bash
-nix flake check            # 変更の検査
-dotfiles-rebuild           # commit 済みの HEAD を build して切り替える
-dotfiles-rebuild rollback  # 直前の世代へ戻す
-dotfiles-doctor            # 状態の点検と対処の案内
+nix flake check --keep-going  # 変更の検査
+dotfiles-rebuild              # commit 済みの HEAD を build して切り替える
+dotfiles-rebuild rollback     # 直前の世代へ戻す
+dotfiles-doctor               # 状態の点検と対処の案内
 ```
 
 新しいPCへの導入、更新、不調の調べ方は[運用](docs/operations.md)にある。

@@ -137,5 +137,5 @@ Hindsightの検索は機能するが、使い方に問題があった（古い�
 
 ## 自身の検証
 
-`nix flake check`が、format、lint、shellcheck、hostの評価、残したscriptの振る舞い検査を実行する。CIも同じ。
+`nix flake check --keep-going`が、format、lint、shellcheck、hostの評価、残したscriptの振る舞い検査を実行する。CIも同じ。`--keep-going`が無いと、最初に失敗した検査で止まり、残りの失敗が次の実行まで分からない。
 配備の成立は、build、`dotfiles-rebuild`、`dotfiles-doctor`、新しいsessionでの方針・skill・MCP・LSPの利用で確かめる。検査の合格は、利用者の仕事が良くなったことの証拠にはならない。

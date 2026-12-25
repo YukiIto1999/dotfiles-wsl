@@ -24,4 +24,4 @@ jobs:
             access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
 
       - name: flake check
-        run: nix flake check --no-write-lock-file -L
+        run: nix flake check --keep-going --no-write-lock-file -L

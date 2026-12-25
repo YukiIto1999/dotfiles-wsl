@@ -13,10 +13,10 @@
 
 ## 検証
 
-最後の source 変更の後に一度実行する。format、lint、shellcheck、host の評価、残した script の振る舞い検査を含む。
+最後の source 変更の後に一度実行する。format、lint、shellcheck、host の評価、残した script の振る舞い検査を含む。`--keep-going` は、一つ失敗しても残りの検査を走らせ、失敗を一度で全部示す。
 
 ```bash
-nix flake check
+nix flake check --keep-going
 ```
 
 Nix の Git source に入らない未追跡 file は、検査の前に`git add`または`git add -N`で追跡する。

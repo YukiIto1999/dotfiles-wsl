@@ -13,6 +13,10 @@ usage: run.py <eval-root> <task> <variant> <model> <rep>
   managed       empty marker: the session also reads the deployed ~/.omp/agent/managed.yml (absent: it does not)
 <eval-root>/tasks/<task>/repo/       task repository, copied and committed per run
 <eval-root>/tasks/<task>/prompt.md   the user prompt
+<eval-root>/tasks/<task>/prompt-2.md     the next user message in the same session (optional; prompt-3.md and so on)
+<eval-root>/tasks/<task>/prompt-2.new.md the same, but in a new session on the same repo copy (another worker takes over)
+<eval-root>/tasks/<task>/setup-2.sh      run like setup.sh before the second message
+<eval-root>/tasks/<task>/stop-1.sh       polled while turn 1 runs; exit 0 kills the session with SIGKILL (crash simulation)
 <eval-root>/tasks/<task>/setup.sh    run in the repo copy with the run directory as $1 before the session (optional);
                                      processes it leaves running must be listed in <run>/setup.pids
 <eval-root>/tasks/<task>/teardown.sh run the same way after the session, to record state the check needs (optional)
@@ -41,6 +45,73 @@ def merge(base, extra):
             merge(base[k], v)
         else:
             base[k] = v
+
+
+def turns(tdir):
+    """依頼を順に返す。prompt-<n>.md は前の session を続け、prompt-<n>.new.md は同じ repo で新しい session を始める。"""
+    yield 1, (tdir / "prompt.md").read_text().strip(), []
+    for n in range(2, 100):
+        same, new = tdir / f"prompt-{n}.md", tdir / f"prompt-{n}.new.md"
+        if new.exists():
+            yield n, new.read_text().strip(), []
+        elif same.exists():
+            yield n, same.read_text().strip(), ["--continue"]
+        else:
+            return
+
+
+def descendants(pid):
+    """pid の子孫の pid。OMP の bash の子は自分の process group を持つので、group だけでは拾えない。
+
+    OMP の共有 daemon（LSP と MCP を持つ）は他の session も使うので、その下も含めて除く。
+    """
+    children = {}
+    for stat in pathlib.Path("/proc").glob("[0-9]*/stat"):
+        try:
+            ppid = int(stat.read_text().rpartition(")")[2].split()[1])
+            shared = b"__omp_worker_daemon" in stat.with_name("cmdline").read_bytes()
+        except (OSError, IndexError):
+            continue
+        if shared:
+            continue
+        children.setdefault(ppid, []).append(int(stat.parent.name))
+    found, queue = [], [pid]
+    while queue:
+        kids = children.get(queue.pop(), [])
+        found += kids
+        queue += kids
+    return found
+
+
+def kill(pids):
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def session(cmd, stop, run, turn, **popen):
+    """一つの依頼を走らせる。stop の script が 0 で終わったら、停電と同じく session の process の木を SIGKILL で落とす。"""
+    limit = time.time() + int(os.environ.get("EVAL_TIMEOUT", "1500"))
+    p = subprocess.Popen(cmd, start_new_session=True, **popen)
+    try:
+        while p.poll() is None:
+            if stop.exists() and subprocess.run(["bash", str(stop), str(run)], cwd=popen["cwd"], timeout=60).returncode == 0:
+                kill([p.pid, *descendants(p.pid)])
+                # stop の script が走る間に終わっていた session は、落としたと数えない
+                if p.wait() == -signal.SIGKILL:
+                    (run / f"stopped-{turn}").touch()
+                    return "stopped"
+                return p.returncode
+            if time.time() > limit:
+                return "timeout"
+            time.sleep(0.3)
+        return p.returncode
+    finally:
+        if p.poll() is None:
+            kill([p.pid, *descendants(p.pid)])
+            p.wait()
 
 
 def main():
@@ -85,33 +156,32 @@ def main():
         merge(overlay, json.loads((vdir / "overlay.json").read_text()))
     (run / "overlay.yml").write_text(json.dumps(overlay, ensure_ascii=False))
     # session を run の中に保存する。--no-session では eval の commit の journal が無く、commit が毎回失敗して手順が増える
-    cmd = ["omp", "-p", "--mode", "json", "--session-dir", str(run / "session"), "--config", str(run / "overlay.yml"), *MODELS[model]]
+    base = ["omp", "-p", "--mode", "json", "--session-dir", str(run / "session"), "--config", str(run / "overlay.yml"), *MODELS[model]]
     append = vdir / "append.md"
     if append.exists() and append.read_text().strip():
-        cmd += ["--append-system-prompt", str(append)]
-    cmd.append((tdir / "prompt.md").read_text().strip())
-    if (tdir / "setup.sh").exists():
-        subprocess.run(["bash", str(tdir / "setup.sh"), str(run)], cwd=repo, check=True, timeout=60)
+        base += ["--append-system-prompt", str(append)]
     # dotfiles-omp は PI_CONFIG_FILES が無いと配備した managed.yml を足し、評価を走らせる session からも継承される。
     # 変種が印を持つときだけ載せ、他の変種には空を渡して足させない
     managed = pathlib.Path.home() / ".omp" / "agent" / "managed.yml"
     env = {**os.environ, "PI_CONFIG_FILES": str(managed) if (vdir / "managed").exists() else ""}
-    t0 = time.time()
-    with open(run / "events.jsonl", "w") as out, open(run / "stderr.log", "w") as err:
-        try:
-            code = subprocess.run(cmd, cwd=repo, env=env, stdout=out, stderr=err, timeout=int(os.environ.get("EVAL_TIMEOUT", "1500"))).returncode
-        except subprocess.TimeoutExpired:
-            code = "timeout"
-    seconds = round(time.time() - t0, 1)
-    if (tdir / "teardown.sh").exists():
-        subprocess.run(["bash", str(tdir / "teardown.sh"), str(run)], cwd=repo, timeout=60)
-    # teardown が止め損ねた setup のプロセスを残さない
-    pids = run / "setup.pids"
-    for pid in (pids.read_text().split() if pids.exists() else []):
-        try:
-            os.kill(int(pid), signal.SIGKILL)
-        except (ProcessLookupError, ValueError):
-            pass
+    codes, t0 = [], time.time()
+    try:
+        with open(run / "events.jsonl", "a") as out, open(run / "stderr.log", "a") as err:
+            for turn, prompt, flags in turns(tdir):
+                script = tdir / ("setup.sh" if turn == 1 else f"setup-{turn}.sh")
+                if script.exists():
+                    subprocess.run(["bash", str(script), str(run)], cwd=repo, check=True, timeout=60)
+                out.write(json.dumps({"type": "eval_turn", "turn": turn}) + "\n")
+                out.flush()
+                codes.append(session([*base, *flags, prompt], tdir / f"stop-{turn}.sh", run, turn, cwd=repo, env=env, stdout=out, stderr=err))
+        seconds = round(time.time() - t0, 1)
+        if (tdir / "teardown.sh").exists():
+            subprocess.run(["bash", str(tdir / "teardown.sh"), str(run)], cwd=repo, timeout=60)
+    finally:
+        # teardown が止め損ねた setup のプロセスを、途中で失敗した走行でも残さない
+        pids = run / "setup.pids"
+        kill(int(pid) for pid in (pids.read_text().split() if pids.exists() else []) if pid.isdigit())
+    code = codes[0] if len(codes) == 1 else codes
     meta = {"task": task, "variant": variant, "model": model, "rep": rep, "exit": code, "seconds": seconds}
     (run / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1))
     print(run.name, code, meta["seconds"])

@@ -19,14 +19,20 @@ def jp_ratio(text):
 
 
 def parse(run):
-    msgs = [e["message"] for e in map(json.loads, filter(lambda l: l.startswith("{"), open(run / "events.jsonl")))
-            if e.get("type") == "message_end"]
+    events = [e for e in map(json.loads, filter(lambda l: l.startswith("{"), open(run / "events.jsonl")))
+              if e.get("type") in ("message_end", "eval_turn")]
+    msgs = [e["message"] for e in events if e["type"] == "message_end"]
     usage = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "cost": 0.0}
-    calls, texts, turns, final = [], [], 0, ""
-    for m in msgs:
+    calls, texts, turns, final, models = [], [], 0, "", {}
+    for e in events:
+        if e["type"] == "eval_turn":
+            final = ""  # 最後の発言に応答が無い走行で、前の発言への応答を最終応答と読まない
+            continue
+        m = e["message"]
         if m.get("role") != "assistant":
             continue
         turns += 1
+        models[m.get("model")] = models.get(m.get("model"), 0) + 1
         u = m.get("usage") or {}
         for k in ("input", "output", "cacheRead", "cacheWrite"):
             usage[k] += u.get(k) or 0
@@ -43,7 +49,7 @@ def parse(run):
     usage["cost"] = round(usage["cost"], 3)
     args = [json.dumps(c["args"], ensure_ascii=False) for c in calls]
     return {
-        "turns": turns, "tool_calls": len(calls), "tools": [c["name"] for c in calls], "usage": usage,
+        "turns": turns, "models": models, "tool_calls": len(calls), "tools": [c["name"] for c in calls], "usage": usage,
         "skill_reads": [s for a in args for s in re.findall(r"skill://([A-Za-z0-9_.-]+)", a)],
         "subagents": sum(c["name"] == "task" for c in calls), "asks": sum(c["name"] == "ask" for c in calls),
         "ttsr": sum(1 for m in msgs if m.get("customType") == "ttsr-injection"),
@@ -60,9 +66,9 @@ def main():
         if not (run / "meta.json").exists():
             continue
         out = run / "result.json"
-        if out.exists() and not force:
-            res = json.loads(out.read_text())
-        else:
+        res = json.loads(out.read_text()) if out.exists() and not force else {}
+        # models の無い古い結果は作り直す
+        if "models" not in res:
             meta = json.loads((run / "meta.json").read_text())
             summary, calls = parse(run)
             (run / "calls.json").write_text(json.dumps(calls, ensure_ascii=False, indent=1))
@@ -82,7 +88,7 @@ def main():
         u = res["usage"]
         print(f'{res["task"]:14} {res["variant"]:5} {res["model"]:5} {res["rep"]} exit={res["exit"]} {res["seconds"]:>6}s '
               f'turns={res["turns"]:>3} calls={res["tool_calls"]:>3} cost={u["cost"]:>6} ttsr={res["ttsr"]} '
-              f'skills={sorted(set(res["skill_reads"]))} jp={res["final_jp"]} check={json.dumps(res["check"], ensure_ascii=False)[:200]}')
+              f'models={res["models"]} skills={sorted(set(res["skill_reads"]))} jp={res["final_jp"]} check={json.dumps(res["check"], ensure_ascii=False)[:200]}')
 
 
 if __name__ == "__main__":

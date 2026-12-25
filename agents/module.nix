@@ -371,6 +371,13 @@ let
     name = "omp";
     environment = buildEnvironment + ''
       export PUPPETEER_EXECUTABLE_PATH=${ompBrowser}
+      # Orca は WSL の停止で閉じた pane を `omp --resume <session file>` で開き直すが、開くだけで途中の turn は
+      # 続かず、2026-12-23 には利用者が 8 session 以上へ同じ文を貼って再開させた。--restore は同じ session を開き、
+      # 落ちた turn だけを続ける（終わった turn、失敗した turn、利用者が止めた turn は続けない）。
+      # 続けずに開くときは `omp -r <session file>` を使う
+      if [ "$#" -eq 2 ] && [ "$1" = --resume ] && [ -n "$2" ] && [ "''${2#-}" = "$2" ] && [ -t 0 ] && [ -t 1 ]; then
+        set -- --restore "$2"
+      fi
     '';
     executable = ompExecutable;
   };

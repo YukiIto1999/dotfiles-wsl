@@ -59,6 +59,12 @@ Windows の `.wslconfig` はこのrepoからは書き換えない。`dotfiles-ws
 - OMP と agy: `dotfiles-omp-update.timer` と `dotfiles-agy-update.timer` が毎日 profile（`~/.local/state/nix/profiles/omp`、`~/.local/state/nix/profiles/agy`）を llm-agents.nix の最新へ更新し、起動確認に失敗すれば元へ戻す。手動では `systemctl --user start dotfiles-omp-update.service`（agy は `dotfiles-agy-update.service`）。profile が無い間は flake input `llm-agents` の固定版で起動する。agy の自己更新は止めている。
 - architecture-standard の skill: agent が本文を読む checkout（`~/environment/architecture-standard`）へ link しているので、checkout の更新がそのまま次の読込から効く。
 
+## 長い仕事と中断からの再開
+
+- **WSL の停止や強制終了で落ちたとき**: Orca で pane を開けば、落ちた turn の途中から続く。「続けて」と打つ必要は無い。端末から開くときは、その directory で `omp --restore` と打って一覧から選ぶ。落ちた時に動いていた操作は、もう一度走ることがある。送信、課金、登録のように繰り返せない操作の最中だったら、`omp -r <session file>` で続けずに開き、反映先を確かめるよう頼んでから続ける。終わっていた turn と、自分で止めた turn は動き出さない。
+- **一つの目的に、何度も返答を区切る仕事を任せるとき**: `omp --goal "<目的>"` で始めるか、session の中で `/goal <目的>` と打つ。目的を満たしたと agent が確かめるまで、返答が終わっても次の仕事へ進む。`/goal pause`、`/goal resume`、`/goal drop` で止める、続ける、やめる。push や deploy の前の確認は goal の中でも残る。一度の返答で終わる仕事には要らない。
+- **新しい session へ引き継ぐとき**: 同じ project で続きを頼むだけでよい。agent は `work/` の作業記録にある要求を読み、commit と反映先の実物に照らして、残りから始める。途中で要求を変えたら、変えたことだけを伝える。
+
 ## Rust のビルド容量
 
 開発ビルドでは差分コンパイルを無効にし、デバッグ情報はバックトレース用のファイル名と行番号に絞る。テストも個別の指定がなければこの設定を継承する。変更のない依存クレートは引き続き再利用できる。

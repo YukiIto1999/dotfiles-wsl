@@ -104,7 +104,8 @@ Orcaのpane → bash -l → omp（wrapper）→ systemd-run --user --scope（age
 ```
 
 - wrapperはscopeへ入れるだけで、終了時に子processを殺さない。scopeはmemoryの会計と上限のためにある。
-- turn、session、subagent、bash job、取消、再開（`omp --resume`）はOMPが持つ。
+- turn、session、subagent、bash job、取消、再開はOMPが持つ。
+- WSLの停止などで落ちたsessionは、開き直すと途中のturnから続く。Orcaはpaneを`omp --resume <session file>`で開き直し、OMPの`--resume`は開くだけで続けないので、wrapperがその形だけを`--restore`へ置き換える。続けるのは落ちたturnとそのsubagentだけで、終わったturn、失敗したturn、利用者が止めたturnは続けない。落ちた時に動いていた操作は結果不明としてmodelに渡るが、OMPの文書は、一つの応答の操作がすべて切れていれば応答ごと走らせ直すと書く。一度きりであることは保証されないので、繰り返せない操作（送信、課金、登録）の最中に落ちたsessionは`omp -r <session file>`で続けずに開き、反映先を確かめてから続ける。同じ時に落ちたsessionは一斉に走り始めるが、hostは`agents.slice`の上限が守る。
 - OMPの共有daemon（LSP、MCPを持つ）は最初に起動したsessionのscopeに入るが、そのsessionが終わっても止まらない。
 - clientが終わった後もscopeに残ったprocessは`dotfiles-doctor`が示す。MSBuildのnode再利用は環境変数で止めている（14時間残った例がある）。
 - 過負荷では`agents.slice`の`MemoryMax`によりそのslice内でOOMが起き、systemd-oomdがpressureの高いcgroupを止める。hostは止まらない。

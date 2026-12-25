@@ -51,7 +51,7 @@ Windows の `.wslconfig` はこのrepoからは書き換えない。`dotfiles-ws
 | 次回のWSL起動で切り替える | `dotfiles-rebuild boot` |
 | 直前の世代へ戻す | `dotfiles-rebuild rollback` |
 
-方針（`agents/AGENTS.md`、`agents/RULES.md`）と local skill（`agents/skills/`）の本文は、編集すれば次の読込から効く。skill を追加・削除したときと、Nix の宣言を変えたときだけ rebuild する。
+方針（`agents/AGENTS.md`、`agents/RULES.md`）と local skill（`agents/skills/`）の本文は、編集すれば次の読込から効く。checkout への link なので、`dotfiles-rebuild rollback` では戻らない。本文は、その変更の commit を `git revert` して戻す。skill を追加・削除したときと、Nix の宣言を変えたときだけ rebuild する。
 
 ## 更新
 

@@ -135,11 +135,15 @@ syscall は `strace`、CPU の内訳は `perf`、停止位置と thread は `gdb
 
 ## 形式検証
 
-`statechart` の原版が使う `TLA2TOOLS` と `JAVA` は、この repo の `statechart` devShell が実行時にだけ渡す。TLA+ の model の directory で次を実行する。`statechart_script` には、読んだ原版 skill に同梱の `scripts/statechart` の絶対 path を指定する。
+取消、再試行、並行の順序、古い世代の結果のように、起こり得る順序が多くて具体例のテストで尽くせない性質に使う。一つの順序で再現できる不具合は、その順序のテストで足りる。利用者が `/skill:create-formal-verification-skill`（project の検証の手順を作る）、`/skill:maintain-formal-verification-skill`（実装の変更に合わせて直す）、`/skill:statechart`（状態遷移を図と検査にする）で呼ぶ。
+
+`statechart` が使う `TLA2TOOLS` と `JAVA` は、この repo の `statechart` devShell が実行時にだけ渡す。TLA+ の model の directory で次を実行する。
 
 ```sh
-nix develop "$HOME/environment/dotfiles-wsl#statechart" --command "$statechart_script" model.tla
+nix develop "$HOME/environment/dotfiles-wsl#statechart" --command ~/.omp/agent/skills/statechart/scripts/statechart model.tla
 ```
+
+合格だけでは、確かめたい場面が model の中で起きたことにならない。「取消の後に古い結果を反映しない」なら、「取消の後に結果が届かない」という性質も検査に掛け、そちらが反例で落ちる（遅れた結果が実際に届く）ことを確かめる。守る照合を model から外して、元の性質が反例で落ちることも確かめる。
 
 SVG が必要なら、同じ devShell で `node --input-type=module` を実行し、`const { render } = await import(process.env.PELE_MODULE)` で Pele を読み込んで `render(source, options).svg` を得る。
 

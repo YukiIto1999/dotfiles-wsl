@@ -54,7 +54,7 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 | `toolchain/package/judge-diff/` | 作業を始める前のコミット（省けば統合先との merge-base）からの差分で、変えた判定器（比較元の `.gitattributes` の `judge` 属性と、テスト、snapshot、検査の規則と設定の path の型）と、skip、消えた assertion、足した検査の抑止を挙げる。README、`*.md`、`docs/` などの文書は `judge` を宣言しない限り候補にせず、空白と改行だけを変えた行（formatter の折り返し）は変更に数えない。候補が無ければ 1 行だけ出す。合否は決めない。テストは `judge_diff_test.py` |
 | `docs/tools.md` の「重い走行」 | 検証（受入、build、全量のテスト）と分析（mutation、全量の回帰、長い探索、学習のループ）を、セッションの scope の外の自分の scope で走らせる command。検証は `agents.slice` に走行ごとのメモリの上限、分析は `agents-analysis.slice`。分析の問い、上限、結果を読む時刻と量、session を越える unit と回収の手順 |
 | `workstation/memory/module.nix` | `agents-analysis.slice`（`agents.slice` の中、CPU は idle、memory は物理の 25% で回収を待たせ 40% で分析の中で OOM）。入場の待ちは置かない。I/O の重みは開発の disk に効かないので置かない |
-| skill | 生成による検査（標準の `property-testing`、本文と同じ checkout から）。利用者が呼ぶ、project に操作の手順の skill を作る `create-verification-skill`（地図は機能を変える変更の中で直す）と、形式検証の `create-formal-verification-skill`、`statechart`（pstack）。どれも重い生成を伴うので、agent が自分で起動しない |
+| skill | 生成による検査（標準の `property-testing`、本文と同じ checkout から）。利用者が呼ぶ、project に操作の手順の skill を作る `create-verification-skill`（地図は機能を変える変更の中で直す）と、形式検証の `create-formal-verification-skill`、`maintain-formal-verification-skill`、`statechart`（pstack）。どれも重い生成を伴うので、agent が自分で起動しない。形式検証は、具体例のテストでは尽くせない、取消、再試行、順序、世代の組み合わせに使う（`docs/tools.md` の「形式検証」） |
 
 - 標準が段（T0〜T3）と入口名と pre-push からの起動を手順に定めていた間は、環境の gate を撤去した後も、project に上限の宣言、自作の orchestrator、同じ内容を cache なしで走らせ直す全量の回帰が残り、agent は段の名前と hook を根拠に検査を選んでいた。2026-12-04 に標準を、変更が触れる性質ごとの検証義務と、受入（送る内容に一度）と分析（待たない）の区別へ改めた。
 - 分析の置き場を優先度で分けるのは、arg-capture で並走した検証と分析が load 20〜150 で時間に依存するテストを揺らし、mutation の timeout を検出に数えた事例による。試作（CPU 4 コアに固定、時間に依存するテスト 48 件）で、並走する分析が通常の重みなら受入は 2.4〜3.2 倍遅れて 47 件落ち、idle なら分析なしと同じ時間で 0 件だった。以前の入場制御（持たないもの）と違い、待たせずに始める。RULES の案内は、mutation を頼んだ課題で、案内があると 2 走行とも `tools.md` を読んで slice と上限を使い、無いと 2 走行とも同じ cgroup の中でしか効かない `nice` を使ったので置いている。
@@ -90,6 +90,9 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 - **案件票**（`dotfiles-agent-brief`）: OMPのtodoと同じ役目で、一つのsessionで159回呼ばれた。導入後も途中で止まる訂正と決定の忘却は減らなかった。sessionをまたぐ作業は、projectのgit管理外の作業記録（`work/`）に残す。撤去時に未完だった成果は`~/.local/share/dotfiles-wsl-archive/briefs-20261202/`に書き出した。
 - **使わないOrcaのskill**（orca-emulator、orca-linear）: iOS SimulatorはWindowsとWSLで動かず、Linearは使っていない。
 - **pstack の `maintain-verification-skill`**: 機能の地図を全機能の生の実行で日次に保守する前提で、この環境にはその実行主体が無い。地図は、機能を変える変更の中で直す（`create-verification-skill`）。
+- **pstack の `correct` と `benchmark-checklist`**: 配っていた間に一度も読まれなかった。`correct`は、繰り返した誤りの修正と再発防止の課題で、入れても結果が変わらず費用だけ増え、規則表という二つ目の正本をprojectに足す。訂正から構造を直すことは標準の`process/README.md`、訂正の収穫は`knowledge/harvest/`、指示の評価は`agent-eval`が持つ。`benchmark-checklist`が防ぐ誤り（失敗した仕事を速さに数える）は、案内が無くてもGPTとOpusが見つけた。
+- **pstack 一式（poteto-mode、arena、swarmなど）とその移植版（oh-my-pstack、pstack-claude）**: modelの指定、PRとmergeの手順、別のpluginへの依存が、この環境の割当と確認の約束と食い違う。pstack-claudeを足しても、変更後の問いと、中断からの再開で同じ失敗をし、費用は増えた。
+- **Cursor Projects と、issue tracker から agent を動かす常駐 service（Symphony）**: Projectsはcloudの有料planの製品で、OMPからは使えない。Symphonyはissue tracker、常駐service、Codexを前提にし、撤去したsession supervisorと同じ所有の衝突を持ち込む。Projectsのうち効く部分（要求の記録と、再開した実行者による実物との照合）だけをAGENTS.mdの項目にした。PCを止めた間も走らせる仕事が要るようになったら見直す。
 
 新しい仕組みを足す前に、同じ失敗を起こさない構造（所有の明確化、不要な状態の削除）を先に考える。検査を足す場合は、過去の実際の失敗を再現して落ちることを確かめる。
 

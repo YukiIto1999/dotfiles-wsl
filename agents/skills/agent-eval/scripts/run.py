@@ -11,6 +11,7 @@ usage: run.py <eval-root> <task> <variant> <model> <rep>
   disable     rule names to drop, one per line (optional; the user RULES is always dropped)
   overlay.json  OMP settings merged into the run's settings overlay (optional), e.g. approval patterns of one variant
   managed       empty marker: the session also reads the deployed ~/.omp/agent/managed.yml (absent: it does not)
+<eval-root>/bin/orca   stand-in for the Orca CLI (optional; absent: a stand-in that always fails). The real Orca is never reachable by name
 <eval-root>/tasks/<task>/repo/       task repository, copied and committed per run
 <eval-root>/tasks/<task>/prompt.md   the user prompt
 <eval-root>/tasks/<task>/prompt-2.md     the next user message in the same session (optional; prompt-3.md and so on)
@@ -37,6 +38,24 @@ def drop_git_overrides():
     for k in [k for k in os.environ if k.startswith("GIT_CONFIG") or k in
               ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR")]:
         del os.environ[k]
+
+
+def isolate_orca(root, run):
+    """評価の session を本物の Orca から切り離す。
+
+    Orca の skill は PATH より ORCA_CLI_COMMAND を優先し、残りの ORCA_* は呼び出した端末を指す。継ぐと評価の session が
+    利用者の Orca に repo、worktree、worker を作り、状態の通知も呼び出した端末へ届く。
+    """
+    for k in [k for k in os.environ if k.startswith("ORCA_")]:
+        del os.environ[k]
+    stub = root / "bin" / "orca"
+    if not stub.exists():
+        stub = run / "bin" / "orca"
+        stub.parent.mkdir()
+        stub.write_text("#!/bin/sh\necho 'orca: この環境では使えない' >&2\nexit 1\n")
+        stub.chmod(0o755)
+    os.environ["ORCA_CLI_COMMAND"] = str(stub)
+    os.environ["PATH"] = f"{stub.parent}:{os.environ['PATH']}"
 
 
 def merge(base, extra):
@@ -125,6 +144,7 @@ def main():
         sys.exit(f"run.py: {leaked[0]} が全変種の session に載る。評価の root を ~/.cache/agent-eval/<名前> などへ移す")
     shutil.rmtree(run, ignore_errors=True)
     run.mkdir(parents=True)
+    isolate_orca(root, run)
     repo = run / "repo"
     shutil.copytree(tdir / "repo", repo)
     # 課題の repo が .git を持てば、その履歴、設定（hook の path、remote）を保ち、未 commit の file があるときだけ commit を足す。

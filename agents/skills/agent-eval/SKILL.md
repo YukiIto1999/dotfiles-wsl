@@ -26,6 +26,7 @@ description: skill・AGENTS.md・RULES・rule の変更を、新しい OMP sessi
 <root>/variants/<name>/disable     落とす rule 名（配備済みの新しい rule を旧変種で無効にする）
 <root>/variants/<name>/overlay.json その変種だけの OMP 設定（任意、承認の pattern など。run の設定へ深く merge する）
 <root>/variants/<name>/managed      空の印。置いた変種だけが配備した ~/.omp/agent/managed.yml（subagent の MCP、skill の一覧、bash の拒否）を読む
+<root>/bin/orca                    Orca CLI の代役（任意、実行権限を付ける）。無ければ必ず失敗する代役が入る。Orca を使う課題では、呼び出しを記録して worktree を root の中に作る代役を置く
 <root>/tasks/<id>/repo/            課題の repository（実行ごとに複製して commit する。.git を置けば、履歴、hook の path、`.git/` の中の bare repo を指す remote を課題に含められる）
 <root>/tasks/<id>/prompt.md        利用者の依頼文
 <root>/tasks/<id>/prompt-2.md      同じ session での次の発言（任意、prompt-3.md と続けられる）。prompt-2.new.md なら同じ作業木で新しい session を始める
@@ -46,7 +47,7 @@ printf '%s\n' "t1 old opus 1" "t1 new opus 1" | xargs -P 4 -L 1 sh -c "python3 $
 python3 $S/report.py <root>
 ```
 
-- `run.py` は session を実行の directory に置いて（`--session-dir`）`--mode json` で走らせ、利用者の AGENTS.md と RULES を外し、変種の `append.md` を system prompt へ足し、skill を変種の directory だけにし、advisor を止め、browser relay を死んだ port へ向ける。session 最初の依頼への記憶の自動想起は止めないので、どの変種にも同じだけ入る。
+- `run.py` は session を実行の directory に置いて（`--session-dir`）`--mode json` で走らせ、利用者の AGENTS.md と RULES を外し、変種の `append.md` を system prompt へ足し、skill を変種の directory だけにし、advisor を止め、browser relay を死んだ port へ向け、`ORCA_*` を外して `orca` を代役にする。session 最初の依頼への記憶の自動想起は止めないので、どの変種にも同じだけ入る。
 - 一回の差を一般化しない。差が出た課題だけ反復を足す。
 - 一つの依頼で終わる課題では、変更後の問い、途中の訂正、中断と再開の失敗が出ない。長い作業の指示は、2 番目の発言か中断を課題に入れて比べる。`omp -p` は `--restore` と `/goal` を受け付けないので、端末の再開は PTY で別に確かめる。
 

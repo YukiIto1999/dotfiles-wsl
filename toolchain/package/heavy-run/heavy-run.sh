@@ -2,8 +2,8 @@
 # project の受入の入口が自分でこれを呼べば、置き場が呼んだ agent の選択に依らない。
 #   heavy-run verify --memory <GB> -- <command>...   検証。agents.slice、メモリの上限つき
 #   heavy-run accept --memory <GB> [--rerun] -- <command>...
-#       受入。verify と同じ置き場で、作業木の今の内容（未コミットと追跡外を含み、ignore を除く）を一時の worktree に取り出して走らせ、
-#       走行の後に worktree を消す。合格は内容と command を鍵に $XDG_CACHE_HOME/heavy-run/accept へ記録し、同じ鍵なら走らせずに再利用する
+#       受入。verify と同じ置き場で、作業木の今の内容（未コミットと追跡外を含み、ignore を除く）を一時の clone に取り出して走らせ、
+#       走行の後に clone を消す。worktree は Orca が一元管理するので登録しない。合格は内容と command を鍵に $XDG_CACHE_HOME/heavy-run/accept へ記録し、同じ鍵なら走らせずに再利用する
 #   heavy-run analysis [--runtime <秒>] -- <command>...
 #       分析。agents-analysis.slice。全体の時間の上限は既定で置かない。止まった走行は command が出力か進みの途切れで止める。
 #       --runtime は負荷の下で測った所要から決めた秒数があるときだけ渡し、渡せば RuntimeMaxSec になる
@@ -67,7 +67,7 @@ else
   run=(systemd-run --user --scope --quiet --collect "${properties[@]}" -- env HEAVY_RUN_SCOPE="$kind" HEAVY_RUN_OWNER="$owner" choom -n 500 -- "$@")
 fi
 
-# 入れ子の受入は外側が取り出した worktree の中で走っているので、そのまま実行する
+# 入れ子の受入は外側が取り出した clone の中で走っているので、そのまま実行する
 if [[ "$kind" != accept ]] || $nested; then
   exec "${run[@]}"
 fi
@@ -79,16 +79,13 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/heavy-run/accept"
 mkdir -p "$cache"
 find "$cache" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +
 scratch=$(mktemp -d "$cache/.run-XXXXXX")
-worktree=""
+copy=""
+discard() {
+  rm -rf "$1" 2>/dev/null || { chmod -R u+w "$1" 2>/dev/null || true; rm -rf "$1"; }
+}
 cleanup() {
-  if [[ -n "$worktree" && -d "$worktree" ]]; then
-    cd "$top"
-    git -C "$top" worktree remove --force "$worktree" 2>/dev/null || {
-      chmod -R u+w "$worktree" 2>/dev/null || true
-      rm -rf "$worktree"
-      git -C "$top" worktree prune
-    }
-  fi
+  cd "$top"
+  [[ -z "$copy" ]] || discard "$copy"
   rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -111,25 +108,31 @@ if ! $rerun && [[ -f "$record/meta" ]]; then
   exit 0
 fi
 
-# 打ち切りで残った自分の worktree（作った process がもういないもの）を消す
+# 打ち切りで残った自分の clone（作った process がもういないもの）を消す
 parent=$(dirname "$top")
 name=".heavy-run-$(basename "$top")"
-git -C "$top" worktree list --porcelain | sed -n 's/^worktree //p' | while read -r stale; do
+for stale in "$parent/$name"-*; do
   pid=${stale#"$parent/$name"-}
-  [[ "$stale" != "$pid" && "$pid" =~ ^[0-9]+$ ]] || continue
+  [[ -d "$stale" && "$pid" =~ ^[0-9]+$ ]] || continue
   kill -0 "$pid" 2>/dev/null && continue
-  git -C "$top" worktree remove --force "$stale" 2>/dev/null || { chmod -R u+w "$stale"; rm -rf "$stale"; }
+  discard "$stale"
 done
-git -C "$top" worktree prune
 
-# 兄弟の位置に置き、`../<別の repo>` を参照する入口もそのまま動かす。checkout の hook は走らせない
+# 兄弟の位置に置き、`../<別の repo>` を参照する入口もそのまま動かす。object は元の repository を参照し、branch、tag、remote の
+# ref と設定も元と同じに見せて、比較元を取る検査を動かす。checkout の hook は走らせない
 export GIT_AUTHOR_NAME=heavy-run GIT_AUTHOR_EMAIL=heavy-run@localhost GIT_COMMITTER_NAME=heavy-run GIT_COMMITTER_EMAIL=heavy-run@localhost
 parents=()
 head=$(git -C "$top" rev-parse --verify --quiet HEAD) && parents=(-p "$head")
 snapshot=$(git -C "$top" commit-tree "$tree" "${parents[@]}" -m "heavy-run accept")
-worktree="$parent/$name-$$"
-git -C "$top" -c core.hooksPath=/dev/null worktree add --quiet --detach "$worktree" "$snapshot"
-cd "$worktree/$prefix"
+common=$(git -C "$top" rev-parse --path-format=absolute --git-common-dir)
+copy="$parent/$name-$$"
+git -c core.hooksPath=/dev/null clone --quiet --shared --no-checkout "$top" "$copy"
+git -C "$copy" update-ref --no-deref HEAD "$snapshot"
+git -C "$copy" fetch --quiet --prune --update-shallow --no-write-fetch-head "$top" '+refs/*:refs/*'
+git -C "$copy" config --remove-section remote.origin
+git -C "$copy" config include.path "$common/config"
+git -C "$copy" -c core.hooksPath=/dev/null checkout --quiet --force --detach "$snapshot"
+cd "$copy/$prefix"
 
 started=$(date +%s)
 set +e

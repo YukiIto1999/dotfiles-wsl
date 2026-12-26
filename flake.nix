@@ -198,7 +198,7 @@
         judge-diff =
           runCheck "judge-diff" [ pkgs.git ]
             "${pkgs.python3}/bin/python ${./toolchain/package/judge-diff/judge_diff_test.py} ${./toolchain/package/judge-diff/judge_diff.py}";
-        # heavy-run accept が今の内容を一時の worktree で走らせ、合格だけを鍵で再利用し、worktree を消す
+        # heavy-run accept が今の内容を一時の clone で走らせ、合格だけを鍵で再利用し、clone を消す
         heavy-run =
           runCheck "heavy-run"
             [

@@ -62,14 +62,14 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 ```sh
 # 検証。上限は project が記した山（README、入口の注）か前の走行で測った山の 1.5 倍
 heavy-run verify --memory <上限> -- <command>
-# 受入。今の作業木の内容を一時の worktree で走らせ、同じ内容と command の合格は走らせずに再利用する
+# 受入。今の作業木の内容を一時の clone で走らせ、同じ内容と command の合格は走らせずに再利用する
 heavy-run accept --memory <上限> -- <command>
 # 分析。全体の時間の上限は置かない（負荷の下で測った所要があるときだけ --runtime <秒> を渡す）
 heavy-run analysis -- <command>
 ```
 
 - project の受入の入口（justfile、devenv の script）に `heavy-run` を埋めれば、agent が置き場を書き忘れても自分の scope に入る。heavy-run の scope の中から呼んだ heavy-run と、user の systemd が無い環境（CI、container）では scope を作らない。scope は `systemd-run` を手で書かずに heavy-run で作る。`--slice` を書かない scope は `app.slice` に入り、`agents.slice` の上限の外で利用者の app と取り合う。
-- `accept` は、未コミットと追跡外の変更を含む今の内容（ignore したものを除く）を作業木の兄弟の一時の worktree に取り出して走らせ、走行の後に消す。走行中に作業木を編集しても、受入の対象は変わらない。合格だけを、内容、作業木の中の位置、system の世代、command を鍵に `~/.cache/heavy-run/accept/` へ記録し、再利用したときは「再利用」と出力の置き場を示す。流し直すなら `--rerun`。共有の受入 worktree や受入専用の clone は作らない。
+- `accept` は、未コミットと追跡外の変更を含む今の内容（ignore したものを除く）を作業木の兄弟の一時の clone に取り出して走らせ、走行の後に消す。走行中に作業木を編集しても、受入の対象は変わらない。合格だけを、内容、作業木の中の位置、system の世代、command を鍵に `~/.cache/heavy-run/accept/` へ記録し、再利用したときは「再利用」と出力の置き場を示す。流し直すなら `--rerun`。worktree は Orca が一元管理するので、受入のために登録しない。
 - 優先度は slice と scope の重みで分ける。`nice` が効くのは同じ cgroup の中の process どうしだけ。
 - 走行はすぐ始める。load average は CPU を空いたときだけ使う分析の process も数えるので、混み具合の目安にならない。並んだ走行が CPU を取り合って時間に依存するテストが落ちたら、そのテストの欠陥として直す（錠と空きの待ちを置かない理由は[設計](design.md#持たないもの)）。
 - scope の中の process は呼んだ shell の子のままなので、omp の bash の job や service を止めると、scope の中まで止まる。

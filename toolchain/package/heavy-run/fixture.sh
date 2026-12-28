@@ -45,7 +45,7 @@ SCRIPT
 export RUNS=$runs SEEN=$seen REPO=$repo
 
 accept() {
-  (cd "$repo/sub" && "$HEAVY_RUN" accept --memory 1 "$@" -- bash "$root/accept.sh") >"$root/out" 2>&1
+  (cd "$repo/sub" && "$HEAVY_RUN" accept --memory 1 --reuse refs/remotes/origin/main "$@" -- bash "$root/accept.sh") >"$root/out" 2>&1
 }
 count() { [[ -f "$runs" ]] && wc -l <"$runs" || echo 0; }
 
@@ -84,16 +84,106 @@ ACCEPT_STATUS=3 accept && fail "failure was reused"
 [[ $(count) -eq 4 ]] || fail "failure was cached"
 ! compgen -G "$root/work/.heavy-run-repo-*" >/dev/null || fail "failed run left its clone"
 
-# 打ち切りで残った clone（作った process がいない）は、書き込めない directory を含んでも次の走行が消す
-git clone -q "$repo" "$root/work/.heavy-run-repo-999999999"
-chmod a-w "$root/work/.heavy-run-repo-999999999/sub" 2>/dev/null || chmod a-w "$root/work/.heavy-run-repo-999999999"
-accept || fail "accept with a stale clone failed"
+# 名前と存在しない PID だけが一致する無関係の directory は回収しない。
+mkdir "$root/work/.heavy-run-repo-999999999"
+echo unrelated >"$root/work/.heavy-run-repo-999999999/data"
+accept || fail "accept after a failure failed"
 [[ $(count) -eq 5 ]] || fail "accept after a failure did not run"
-[[ ! -e "$root/work/.heavy-run-repo-999999999" ]] || fail "stale clone was not removed"
+grep -qx unrelated "$root/work/.heavy-run-repo-999999999/data" || fail "unowned directory removed"
 
 # 外側の heavy-run の scope の中では取り出さずにその場で走らせ、記録しない
 HEAVY_RUN_SCOPE=verify accept || fail "nested accept failed"
 [[ $(count) -eq 6 ]] || fail "nested accept did not run"
 [[ $(head -1 "$seen") == "$repo/sub" ]] || fail "nested accept did not run in place"
+
+# ファイルが同じでも比較元が変わると結果が変わる。無関係な tag の追加では捨てない。
+git -C "$repo" tag unrelated
+accept || fail "accept after tag creation failed"
+[[ $(count) -eq 6 ]] || fail "unrelated tag invalidated reuse"
+compare() {
+  (cd "$repo" && "$HEAVY_RUN" accept --memory 1 "$@" -- git cat-file -e origin/main:a.txt) >"$root/out" 2>&1
+}
+compare --reuse refs/remotes/origin/main || fail "initial comparison failed"
+compare || fail "comparison without declared inputs failed"
+empty=$(git -C "$repo" commit-tree "$(git -C "$repo" mktree </dev/null)" -m empty)
+git -C "$repo" update-ref refs/remotes/origin/main "$empty"
+compare --reuse refs/remotes/origin/main && fail "reused a pass for the wrong base"
+grep -q 'origin/main' "$root/out" || fail "comparison did not reach git cat-file"
+compare && fail "reused a pass with unknown inputs"
+git -C "$repo" update-ref refs/remotes/origin/main "$head"
+ACCEPT_STATUS=4 accept --rerun && fail "forced failure hidden"
+accept || fail "retry after forced failure failed"
+[[ $(count) -eq 8 ]] || fail "stale pass survived a failed rerun"
+
+status=0
+compare --rerun || status=$?
+[[ $status == 2 ]] || fail "forced rerun without a cache key ignored"
+status=0
+compare --reuse refs/remotes/origin/missing || status=$?
+[[ $status == 2 ]] || fail "missing reference not reported as an input error"
+tree_only() {
+  (cd "$repo" && "$HEAVY_RUN" accept --memory 1 --reuse tree -- tee -a "$runs" <<<ran) >"$root/out" 2>&1
+}
+tree_only || fail "tree-only accept failed"
+tree_only || fail "tree-only reuse failed"
+[[ $(count) -eq 9 ]] || fail "identical tree-only input not reused"
+
+# 親が強制終了しても子が使う書き込み不可の生成物は残し、子が終わったら再利用の経路でも回収する。
+mkfifo "$root/ready" "$root/release"
+exec 7<>"$root/ready" 6<>"$root/release"
+cat >"$root/build.sh" <<'SCRIPT'
+set -eu
+mkdir -p build/locked
+echo active >build/result
+echo generated >build/locked/data
+chmod 000 build/locked
+chmod a-w build
+pwd >"$1/location"
+exec 9<&-
+echo ready >"$1/ready"
+read -rt 60 _ <"$1/release"
+grep -qx active build/result
+echo finished >"$1/finished"
+SCRIPT
+(
+  cd "$repo"
+  exec "$HEAVY_RUN" accept --memory 1 -- bash "$root/build.sh" "$root"
+) &
+owner=$!
+IFS= read -rt 60 _ <&7 || fail "concurrent accept did not start"
+clone=$(cat "$root/location")
+locks=("$XDG_CACHE_HOME"/heavy-run/accept/.run-??????)
+[[ ${#locks[@]} == 1 && -d ${locks[0]} ]] || fail "missing run lock"
+kill -KILL "$owner"
+wait "$owner" 2>/dev/null || :
+accept || fail "parallel accept failed"
+grep -qx active "$clone/build/result" || fail "active clone removed"
+echo 'done' >&6
+exec 7>&- 6>&-
+flock -w 60 "${locks[0]}" true || fail "concurrent accept did not exit"
+grep -qx finished "$root/finished" || fail "the orphaned job did not finish"
+mv "$repo" "$root/moved"
+repo=$root/moved
+mv "$clone" "$clone.saved"
+mkdir "$clone"
+echo unrelated >"$clone/data"
+tree_only || fail "unverified directory blocked a new run"
+grep -qx unrelated "$clone/data" || fail "replacement directory removed"
+rm "$clone/data"
+rmdir "$clone"
+mv "$clone.saved" "$clone"
+tree_only || fail "accept after interrupted job failed"
+[[ ! -e "$clone" ]] || fail "unused clone survived interruption"
+
+# index と同時刻、同じ長さで書き換えた内容が取り出されること。時計の刻みや実行速度には依存させない。
+git -C "$repo" config core.trustctime false
+printf 'old\n' >"$repo/racy"
+touch -d '@1700000000' "$repo/racy"
+git -C "$repo" add racy
+touch -r "$repo/racy" "$repo/.git/index"
+printf 'new\n' >"$repo/racy"
+touch -r "$repo/.git/index" "$repo/racy"
+(cd "$repo" && "$HEAVY_RUN" accept --memory 1 -- grep -qx new racy) ||
+  fail "accepted the staged content instead of the same-size change"
 
 echo "heavy-run fixture: ok"

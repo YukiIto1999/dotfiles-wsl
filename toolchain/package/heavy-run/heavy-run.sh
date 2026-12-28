@@ -1,9 +1,9 @@
 # 重い走行を自分の systemd の scope に置いて走らせる（docs/tools.md の「重い走行」）。
 # project の受入の入口が自分でこれを呼べば、置き場が呼んだ agent の選択に依らない。
 #   heavy-run verify --memory <GB> -- <command>...   検証。agents.slice、メモリの上限つき
-#   heavy-run accept --memory <GB> [--rerun] -- <command>...
-#       受入。verify と同じ置き場で、作業木の今の内容（未コミットと追跡外を含み、ignore を除く）を一時の clone に取り出して走らせ、
-#       走行の後に clone を消す。worktree は Orca が一元管理するので登録しない。合格は内容と command を鍵に $XDG_CACHE_HOME/heavy-run/accept へ記録し、同じ鍵なら走らせずに再利用する
+#   heavy-run accept --memory <GB> [--reuse tree|refs/... [--reuse refs/...]... [--rerun]] -- <command>...
+#       受入。未コミットと追跡外を含み ignore を除く作業木を兄弟の一時 clone で検査する。worktree は登録しない。
+#       結果を決める入力を呼び手が指定したときだけ、同じ入力の合格を再利用する
 #   heavy-run analysis [--runtime <秒>] -- <command>...
 #       分析。agents-analysis.slice。全体の時間の上限は既定で置かない。止まった走行は command が出力か進みの途切れで止める。
 #       --runtime は負荷の下で測った所要から決めた秒数があるときだけ渡し、渡せば RuntimeMaxSec になる
@@ -13,7 +13,7 @@ set -euo pipefail
 usage() {
   cat >&2 <<'USAGE'
 usage: heavy-run verify --memory <GB> -- <command>...
-       heavy-run accept --memory <GB> [--rerun] -- <command>...
+       heavy-run accept --memory <GB> [--reuse tree|refs/... [--reuse refs/...]... [--rerun]] -- <command>...
        heavy-run analysis [--runtime <seconds>] -- <command>...
 USAGE
   exit 2
@@ -25,14 +25,29 @@ shift
 memory=""
 runtime=""
 rerun=false
+reuse=false
+refs=()
 while [[ $# -gt 0 && "$1" != "--" ]]; do
   case "$1" in
     --memory) memory="${2:?--memory needs GB}"; shift 2 ;;
     --runtime) runtime="${2:?--runtime needs seconds}"; shift 2 ;;
+    --reuse)
+      [[ "$kind" == accept && $# -ge 2 ]] || usage
+      case "$2" in
+        tree) ;;
+        refs/*) git check-ref-format "$2" || usage; refs+=("$2") ;;
+        *) usage ;;
+      esac
+      reuse=true
+      shift 2 ;;
     --rerun) rerun=true; shift ;;
     *) usage ;;
   esac
 done
+if $rerun && ! $reuse; then
+  echo "heavy-run: --rerun には、合格を取り消す入力を --reuse で指定する" >&2
+  exit 2
+fi
 [[ "${1:-}" == "--" ]] || usage
 shift
 [[ $# -ge 1 ]] || usage
@@ -77,16 +92,53 @@ prefix=$(git rev-parse --show-prefix)
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/heavy-run/accept"
 mkdir -p "$cache"
-find "$cache" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +
+# 作業中の場所は期限で消さない。回収するのは合格の記録と、自分が作ったことを確かめられる一時物だけ。
+find "$cache" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{64}' -mtime +30 -exec rm -rf -- {} +
+parent=$(dirname "$top")
+name=".heavy-run-$(basename "$top")"
+
+# 再起動で変わりうる装置番号ではなく inode と作成時刻を使う。作成時刻が取れない場所では次回の自動回収をしない。
+identity() { TZ=UTC0 stat -c '%i:%w' -- "$1"; }
+
+# 元の作業木がなくても回収する。作り直された同名の場所や、親の終了後も子が使うコピーには触れない。
+reclaim() (
+  local dir=$1 path stamp
+  [[ -d "$dir" && ! -L "$dir" && -f "$dir/owner" ]] || return 0
+  exec 8<"$dir" || return 0
+  flock -n 8 || return 0
+  if [[ -f "$dir/clone" ]]; then
+    { IFS= read -r -d '' path && IFS= read -r stamp; } <"$dir/clone" || return 0
+    [[ "$path" == /* && "${path##*/}" == .heavy-run-*-?????? ]] || return 0
+    if [[ -e "$path" || -L "$path" ]]; then
+      if [[ ! -d "$path" || -L "$path" || "$stamp" != "$(identity "$path")" ||
+            ( "$stamp" == *:- && "$dir" != "${scratch:-}" ) ]]; then
+        echo "heavy-run: 作成元を確かめられないため残した: $path" >&2
+        return 0
+      fi
+      # 読み出しや走査も禁じた生成物がある。子を調べる前にその親に権限を戻す。
+      rm -rf -- "$path" 2>/dev/null || {
+        find "$path" -type d ! -perm -u=rwx -exec chmod u+rwx -- {} \; 2>/dev/null || :
+        rm -rf -- "$path" 2>/dev/null || {
+          echo "heavy-run: 回収できないため記録とコピーを残した: $path" >&2
+          return 0
+        }
+      }
+    fi
+  fi
+  rm -rf -- "$dir" || echo "heavy-run: 作業記録を回収できなかった: $dir" >&2
+)
+for stale in "$cache"/.run-??????; do
+  reclaim "$stale"
+done
+
 scratch=$(mktemp -d "$cache/.run-XXXXXX")
-copy=""
-discard() {
-  rm -rf "$1" 2>/dev/null || { chmod -R u+w "$1" 2>/dev/null || true; rm -rf "$1"; }
-}
+exec 9<"$scratch"
+flock -s 9
+: >"$scratch/owner"
 cleanup() {
-  cd "$top"
-  [[ -z "$copy" ]] || discard "$copy"
-  rm -rf "$scratch"
+  cd /
+  exec 9<&-
+  reclaim "$scratch"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -94,29 +146,29 @@ trap 'exit 143' TERM
 
 # 鍵は作業木の内容の tree。本物の index を変えないよう、写しの index に追跡外も加えて tree を書く
 index=$(git rev-parse --path-format=absolute --git-path index)
-[[ -f "$index" ]] && cp "$index" "$scratch/index"
+# Git が index と同時刻の変更を内容でも照合できるようにする。
+[[ -f "$index" ]] && cp --preserve=timestamps "$index" "$scratch/index"
 GIT_INDEX_FILE="$scratch/index" git -C "$top" add -A
 tree=$(GIT_INDEX_FILE="$scratch/index" git -C "$top" write-tree)
-command_text=$(printf '%q ' "$@")
-system=$(readlink -f /run/current-system 2>/dev/null || true)
-key=$(printf 'tree %s\nprefix %s\nsystem %s\ncommand %s\n' "$tree" "$prefix" "$system" "$command_text" | sha256sum | cut -d' ' -f1)
-
-record="$cache/$key"
-if ! $rerun && [[ -f "$record/meta" ]]; then
-  finished=$(sed -n 's/^finished=//p' "$record/meta")
-  echo "heavy-run: 再利用。同じ内容（tree ${tree:0:12}）と command の受入は $finished に合格した。出力は $record/log。流し直すなら --rerun" >&2
-  exit 0
+# 比較元は名前だけでなく実際の object も鍵に入れる。省略したときは外部入力が不明なので再利用しない。
+inputs() {
+  local ref
+  for ref in "${refs[@]}"; do
+    git show-ref --verify "$ref" || return 1
+  done
+}
+if $reuse; then
+  bases=$(inputs) || exit 2
+  system=$(readlink -f /run/current-system 2>/dev/null || true)
+  key=$(printf '%s\0' "$top" "$tree" "$prefix" "$system" "$memory" "$bases" "$@" | sha256sum | cut -d' ' -f1)
+  record="$cache/$key"
+  if $rerun; then
+    rm -rf -- "$record"
+  elif [[ -f "$record/meta" ]] && finished=$(sed -n 's/^finished=//p' "$record/meta"); then
+    echo "heavy-run: 再利用。同じ入力（tree ${tree:0:12}）の受入は $finished に合格した。出力は $record/log。流し直すなら --rerun" >&2
+    exit 0
+  fi
 fi
-
-# 打ち切りで残った自分の clone（作った process がもういないもの）を消す
-parent=$(dirname "$top")
-name=".heavy-run-$(basename "$top")"
-for stale in "$parent/$name"-*; do
-  pid=${stale#"$parent/$name"-}
-  [[ -d "$stale" && "$pid" =~ ^[0-9]+$ ]] || continue
-  kill -0 "$pid" 2>/dev/null && continue
-  discard "$stale"
-done
 
 # 兄弟の位置に置き、`../<別の repo>` を参照する入口もそのまま動かす。object は元の repository を参照し、branch、tag、remote の
 # ref と設定も元と同じに見せて、比較元を取る検査を動かす。checkout の hook は走らせない
@@ -125,7 +177,9 @@ parents=()
 head=$(git -C "$top" rev-parse --verify --quiet HEAD) && parents=(-p "$head")
 snapshot=$(git -C "$top" commit-tree "$tree" "${parents[@]}" -m "heavy-run accept")
 common=$(git -C "$top" rev-parse --path-format=absolute --git-common-dir)
-copy="$parent/$name-$$"
+copy=$(mktemp -d "$parent/$name-XXXXXX")
+stamp=$(identity "$copy")
+printf '%s\0%s\n' "$copy" "$stamp" >"$scratch/clone"
 git -c core.hooksPath=/dev/null clone --quiet --shared --no-checkout "$top" "$copy"
 git -C "$copy" update-ref --no-deref HEAD "$snapshot"
 git -C "$copy" fetch --quiet --prune --update-shallow --no-write-fetch-head "$top" '+refs/*:refs/*'
@@ -134,19 +188,28 @@ git -C "$copy" config include.path "$common/config"
 git -C "$copy" -c core.hooksPath=/dev/null checkout --quiet --force --detach "$snapshot"
 cd "$copy/$prefix"
 
+# コマンドが継承した FD を閉じても、終了までは flock がロックを保つ。
+run=(flock -s "$scratch" "${run[@]}")
+# 鍵を作ってから fetch までに比較元が動いた場合は、取り出した内容で実行するが合格を残さない。
+if ! $reuse || ! actual=$(inputs) || [[ "$actual" != "$bases" ]]; then
+  "${run[@]}"
+  exit $?
+fi
 started=$(date +%s)
 set +e
 "${run[@]}" 2>&1 | tee "$scratch/log"
-status=${PIPESTATUS[0]}
+statuses=("${PIPESTATUS[@]}")
 set -e
-[[ "$status" -eq 0 ]] || exit "$status"
+[[ "${statuses[0]}" -eq 0 ]] || exit "${statuses[0]}"
+[[ "${statuses[1]}" -eq 0 ]] || exit "${statuses[1]}"
 
 mkdir "$scratch/record"
 mv "$scratch/log" "$scratch/record/log"
 {
-  printf 'tree=%s\nhead=%s\nsource=%s\nprefix=%s\ncommand=%s\n' "$tree" "${head:-}" "$top" "$prefix" "$command_text"
+  printf 'tree=%s\nhead=%s\nsource=%s\nprefix=%s\ncommand=%s\n' "$tree" "${head:-}" "$top" "$prefix" "$(printf '%q ' "$@")"
+  printf '%s\n' "$bases"
   printf 'finished=%s\nseconds=%s\n' "$(date -Iseconds)" "$(($(date +%s) - started))"
 } >"$scratch/record/meta"
-rm -rf "$record"
-mv -T "$scratch/record" "$record" 2>/dev/null || true
-echo "heavy-run: 合格を記録した。同じ内容と command の受入は再利用する（$record）" >&2
+if mv -T "$scratch/record" "$record" 2>/dev/null; then
+  echo "heavy-run: 合格を記録した。同じ入力の受入は再利用する（$record）" >&2
+fi

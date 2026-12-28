@@ -236,6 +236,7 @@
               pkgs.bash
               pkgs.coreutils
               pkgs.git
+              pkgs.util-linux
             ]
             ''
               HEAVY_RUN=${lib.getExe heavyRun} bash ${./toolchain/package/heavy-run/fixture.sh}

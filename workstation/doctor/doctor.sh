@@ -94,7 +94,7 @@ if [ -n "$slice_cgroup" ]; then
       continue
     fi
     scope=${scope_dir##*/}
-    warn "$scope has processes after its agent exited: $comms" "systemctl --user stop $scope"
+    warn "$scope has processes without a visible agent: $comms" "check the owner and active work with systemctl --user status $scope"
   done
 fi
 
@@ -209,25 +209,29 @@ else
   fail "Windows prerequisites or WSL interop" "see docs/windows.md; run windows.ps1 from Windows to isolate interop failures"
 fi
 
-# 13. Test containers left by interrupted tests. testcontainers-rs has no reaper (Ryuk), so a killed, aborted or
-#     failed-to-start test leaves its containers running or stopped, and nothing removes them on its own.
-#     Six hours is longer than any test run here; younger containers may still belong to a running test.
-if ! timeout 10 docker info --format '{{.ServerVersion}}' >/dev/null 2>&1; then
-  fail "Docker daemon unavailable" "systemctl status docker; check docker group membership after logging back in"
+# 13. Age alone cannot distinguish an interrupted test from a long-running one.
+# Inspect gives RFC 3339 timestamps. The localized `docker ps` time may end in "+0900 JST".
+if ! containers=$(timeout 10 docker ps -aq --filter label=org.testcontainers.managed-by=testcontainers 2>/dev/null |
+    xargs -r timeout 10 docker inspect --type container -f '{{.Id}} {{.State.Status}} {{.Created}}' 2>/dev/null); then
+  fail "cannot list test containers" "systemctl status docker; check docker group membership after logging back in"
 else
   now=$(date +%s)
-  stale_ids=()
-  while read -r id created; do
-    created_at=$(date -d "$created" +%s 2>/dev/null) || continue
-    if [ $((now - created_at)) -ge 21600 ]; then
-      stale_ids+=("${id:0:12}")
+  older=()
+  while read -r id state created; do
+    [ -n "$id" ] || continue
+    id=${id:0:12}
+    if ! created_at=$(date -d "$created" +%s 2>/dev/null); then
+      warn "unknown creation time for test container $id" "docker inspect $id"
+    elif [ $((now - created_at)) -ge 21600 ]; then
+      older+=("$id($state)")
     fi
-  done < <(docker ps -aq --filter label=org.testcontainers.managed-by=testcontainers 2>/dev/null |
-    xargs -r docker inspect -f '{{.Id}} {{.Created}}' 2>/dev/null)
-  if [ ${#stale_ids[@]} -eq 0 ]; then
-    pass "no test container older than 6h"
+  done <<<"$containers"
+  if [ ${#older[@]} -gt 0 ]; then
+    warn "test containers aged 6h or more: ${older[*]}" "check ownership, mounts and active tests with docker inspect before cleanup"
+  elif [ -z "$containers" ]; then
+    pass "no test containers"
   else
-    warn "${#stale_ids[@]} test container(s) older than 6h were left by interrupted tests" "docker rm -f -v ${stale_ids[*]}"
+    pass "test containers listed"
   fi
 fi
 

@@ -1,6 +1,8 @@
 {
   config,
   lib,
+  pkgs,
+  self,
   ...
 }:
 
@@ -74,6 +76,7 @@ in
   };
 
   config.dotfiles.workstation.homeDir = "/home/${cfg.username}";
+  config.environment.systemPackages = [ self.packages.${pkgs.stdenv.hostPlatform.system}.migrate ];
   config.assertions = [
     {
       assertion =

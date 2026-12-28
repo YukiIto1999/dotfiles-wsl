@@ -128,6 +128,7 @@
         inherit bootstrap;
         inherit (pkgs) age git sops;
         sops-check = pkgs.callPackage ./secrets/sops/check/package.nix { };
+        migrate = pkgs.callPackage ./workstation/migration/package.nix { };
         anode-windows = pkgs.callPackage ./toolchain/package/anode.nix { };
       };
 
@@ -167,6 +168,7 @@
         };
         sops-policy = self.packages.${system}.sops-check.policyTest;
         bootstrap-age-key = self.packages.${system}.sops-check.keyTest;
+        migration = self.packages.${system}.migrate.tests;
         bootstrap =
           assert publicConfig.sops.secrets == { } && publicConfig.sops.templates == { };
           assert !(publicConfig.virtualisation.oci-containers.containers ? hindsight);

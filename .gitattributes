@@ -1,0 +1,8 @@
+/flake.nix judge
+/statix.toml judge
+/secrets/sops/check/package.nix judge
+/toolchain/package/anode.nix judge
+/toolchain/package/heavy-run/fixture.sh judge
+/toolchain/package/semgrep.nix judge
+/workstation/bootstrap/roles-test.nix judge
+/workstation/migration/package.nix judge

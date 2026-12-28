@@ -127,6 +127,7 @@
       packages.${system} = {
         inherit bootstrap;
         inherit (pkgs) age git sops;
+        sops-check = pkgs.callPackage ./secrets/sops/check/package.nix { };
         anode-windows = pkgs.callPackage ./toolchain/package/anode.nix { };
       };
 
@@ -161,6 +162,8 @@
             builtins.unsafeDiscardStringContext nixosConfigurations.${host}.config.system.build.toplevel.drvPath
           ) hostNames
         );
+        sops-policy = self.packages.${system}.sops-check.policyTest;
+        bootstrap-age-key = self.packages.${system}.sops-check.keyTest;
         bootstrap =
           assert publicConfig.sops.secrets == { } && publicConfig.sops.templates == { };
           assert !(publicConfig.virtualisation.oci-containers.containers ? hindsight);

@@ -60,21 +60,22 @@ $imageSha256 = 'e7180ad555fdcb8e1e057e2ef056de467603a5e502ff8531053738371be3f6b9
 # Read the same four paths as obsidian-scripts. A null destination opts out of that task.
 if ($NotesConfig) {
   $layout = Get-Content -LiteralPath $NotesConfig -Raw -Encoding UTF8 | ConvertFrom-Json
-  $fields = @($layout.PSObject.Properties.Name)
-  if ($fields.Count -ne 4) { Usage 'expected a notes.json object with notes, tools, drive and repository' }
-  $roots = @()
-  foreach ($key in 'notes', 'tools', 'drive', 'repository') {
-    if ($fields -cnotcontains $key) { Usage "missing notes.json field: $key" }
+  $keys = 'notes', 'tools', 'drive', 'repository'
+  if (Compare-Object $keys @($layout.PSObject.Properties.Name) -CaseSensitive) {
+    Usage 'expected a notes.json object with notes, tools, drive and repository'
+  }
+  $roots = foreach ($key in $keys) {
     $value = $layout.$key
     if ($null -eq $value -and $key -in 'drive', 'repository') { continue }
-    if ($value -isnot [string] -or $value -notmatch '^[a-z]:\\[^\\/:*?"<>|%\p{Cc}]+(\\[^\\/:*?"<>|%\p{Cc}]+)*$' -or
+    if ($value -isnot [string] -or $value -notmatch '^[a-z]:(\\[^\\/:*?"<>|%\p{Cc}]+)+\z' -or
         $value -match '[. ](\\|$)') { Usage "invalid Windows directory: $key" }
-    $root = "$value\"
-    foreach ($other in $roots) {
-      if ($root.StartsWith($other, [StringComparison]::OrdinalIgnoreCase) -or
-          $other.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { Usage 'notes directories must not overlap' }
+    "$value\"
+  }
+  # As in notes.nix, each directory must be a prefix of itself only.
+  foreach ($root in $roots) {
+    if ($roots.Where({ $_.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 1) {
+      Usage 'notes directories must not overlap'
     }
-    $roots += $root
   }
 }
 

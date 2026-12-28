@@ -86,14 +86,19 @@ heavy-run analysis -- <command>
 
 build の出力のように書き込みの大きい出力は、走行が終わったら消す。ディスクの空きは cgroup の上限も systemd-oomd も守らず、自分の走行を止めても、書いた分の空きは戻らない。
 
-session の終わりを越えて走る分析（学習や自己対戦のループなど）は、scope でなく一時の unit にし、結果を project の `work/analysis/<名前>/` に書く。unit は session が終わっても止まらないので、進みの途切れで止まる command だけを unit にする。名前は走行ごとに新しくし（日時を含める）、作業の記録に名前、問い、置き場を書き、続きの作業で回収して読む。読むまで、その問いは未完了として扱う。
+session を越えて走る分析（学習や自己対戦のループなど）は、一時の unit で動かす。結果は着手時に決めた `work/YYYY-MM-DD-件名/` の中の `analysis/<実行名>/` に置く。日が替わっても作業フォルダは変えない。`agent-eval` の実行用コピーだけは指示が混ざらないように隔離先で動かし、結論を作業フォルダに戻す。
+
+unit は session が終わっても止まらない。進みが途切れたら自分で止まる command だけを使う。作業記録に問いと結果の場所を書き、再開時に終了値と出力を読むまではその問いを未完了とする。
 
 ```sh
-name=<問いの短い名前>-$(date +%Y%m%d%H%M%S)
-mkdir -p "work/analysis/$name" && printf '%s\n' '<問い>' > "work/analysis/$name/question"
-systemd-run --user --quiet --unit="analysis-$name" --slice=agents-analysis.slice \
-  --same-dir -E PATH --expand-environment=no -- \
-  sh -c '<command> > "work/analysis/$1/output" 2>&1; echo $? > "work/analysis/$1/exit"' sh "$name"
+work=work/YYYY-MM-DD-件名
+name=問いの短い名前-$(date +%Y%m%d%H%M%S)
+run="$work/analysis/$name"
+mkdir -p "$work/analysis" && mkdir "$run" &&
+  printf '%s\n' '<問い>' > "$run/question" &&
+  systemd-run --user --quiet --unit="analysis-$name" --slice=agents-analysis.slice \
+    --same-dir -E PATH --expand-environment=no -- \
+    sh -c '<command> > "$1/output" 2>&1; status=$?; echo "$status" > "$1/exit"; exit "$status"' sh "$run"
 ```
 
 - `--expand-environment=no` が無いと、systemd が `$` で始まる語を起動の前に自分の環境で置き換え、shell の変数や `$?` が壊れる。起動の直後に `systemctl --user show "analysis-$name" -p ActiveState` で `active` か、`exit` が既にあることを確かめる。

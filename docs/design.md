@@ -85,7 +85,7 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 - **session終了の検証gateとT1証跡**: 再指示4,198件、そのうち4,077件は作業のない応答。gateを満たすこと自体が目的になった事例があり、欠陥を捕まえた事例は見つからなかった。検証は各projectのcommandを直接実行し、依頼の成果ごとに報告する。
 - **資源の入場制御**（acceptance/deep、`capped-run`、`workload-run`）: 未起動140回、待ち合計47.7時間。hostは cgroup の上限と systemd-oomd で守り、仕事を待たせない。
 - **全repo共通のpre-pushでのtestとbuild**: pushに1,000秒〜3時間かかった。repo固有の`.githooks`は、利用者が信頼を与えたrepoで従来どおり動く。
-- **同じpushのcommitを直す`fix:`を拒むpre-push**: `fix:`が書き換えた行のblameだけで「直し」を決めていたため、2026-12-24のarg-captureの94 commitのpushで、目的の別なcommitがたまたま同じpushの書いた行に触れたもの（約12件）と、生成元を変えるたびに必ず書き換わる生成物のhashまで拒み、畳めば目的が混ざる履歴を求めた。履歴を整えるかはpushの前に判断する。
+- **同じpushのcommitを直す`fix:`を拒むpre-push**: `fix:`が書き換えた行のblameだけで「直し」を決めていたため、2026-12-24のarg-captureの94 commitのpushで、目的の別なcommitがたまたま同じpushの書いた行に触れたもの（約12件）と、生成元を変えるたびに必ず書き換わる生成物のhashまで拒み、畳めば目的が混ざる履歴を求めた。履歴の整理はpushの有無にかかわらず、[作業方針](../agents/AGENTS.md#品質)に沿って変更の目的ごとに行う。
 - **session supervisor、GC rootの保護、session台帳**: 起動1回に約10秒と321 process。OMP 19の共有daemonを1つのsessionの終了で殺す所有の衝突もあった。
 - **MCP gatewayと常駐front**: OMPがserverを必要時に起動し、共有し、5分で止める。常駐約0.85 GBを使わない。
 - **registry群**（capability、managed artifact、health observation、CLI）と437項目のdoctor: 消費者のいない間接層と、常に失敗する警報だった。

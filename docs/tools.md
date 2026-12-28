@@ -31,7 +31,9 @@ Web の確認は上の Browser で行い、Windows の app の実画面が要る
 - GitHub の account は三つあり、それぞれ MCP server `github-account-<n>`（eval の `github_account_<n>`）として読み書きできる。どの account がどの login かは `get_me` で確かめ、利用者の呼び方（「職場」「個人」など）と login の対応が分からなければ利用者に聞く。
 - `gh` は既定で primary の account を使う。別の account で実行するときは、subshell で `GH_TOKEN`、`GITHUB_TOKEN`、`GH_HOST` を外し、`GH_TOKEN="$(gh auth token --hostname github.com --user <login>)"` をその subshell の command にだけ渡す。`gh auth login` と `gh auth switch` は使わない。
 - HTTPS の Git は owner ごとに設定した account の credential を使う（[secrets](secrets.md#github-account)）。
-- merge、branch や resource の削除は直前に確認する。push 前に履歴を整える force push は確認しなくてよい。
+- merge、branch や resource の削除は直前に確認する。
+
+履歴を書き換えるときは、元の先端をローカルで復元できるように残す。`--force-with-lease=<ref>:<oid>` には参照ごとに、今回の操作の元にしたリモートの先端を指定する。A を B に整理するときの期待値は A、成功後に B から A に戻すときは B。応答が途切れたら再送より先に反映先を照合する。未反映の追記があれば、期待値だけを取り直さず、追記を取り込んで組み直す。
 
 ## Antigravity CLI（agy）
 

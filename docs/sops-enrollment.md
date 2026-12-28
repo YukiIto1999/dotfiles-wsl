@@ -40,7 +40,9 @@ dotfiles-rebuild
 
 ## 新しいhostの登録
 
-`public` ではこの手順は不要。本人用の構成は鍵の登録前にコミットしておく。`personal` を複数台で使うときも、以下の `<host-id>` は PC ごとに違う名前にする。
+`public` ではこの手順は不要。本人用の構成は鍵の登録前にコミットしておく。
+以下の `<host-id>` は `host-` を除いた登録名に置き換える。英小文字と数字、区切りの `-` を使う。
+機体ごとに設定を持つ場合は `networking.hostName` と同じ名前にする。共通の `personal` を使う場合も、登録名は `mobile-1` など PC ごとに違う名前にする。
 新しいホストのcheckoutのrootで、同じflakeのageとSOPSを取得する。
 
 ```sh
@@ -73,17 +75,24 @@ sudo "$AGE_PACKAGE/bin/age-keygen" -y /var/lib/sops-nix/key.txt
 秘密鍵の内容は表示しない。
 
 読み取り専用の外部媒体からrecovery keyを参照し、暗号文のrecipientを更新する。
-続いて新しいhost keyで実際に復号できることを確認する。
 
 ```sh
 SOPS_AGE_KEY_FILE=/media/offline/recovery-key.txt \
   "$SOPS_PACKAGE/bin/sops" --config secrets/sops/assets/.sops.yaml \
   updatekeys secrets/sops/assets/secrets.json
-sudo env SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt \
-  "$SOPS_PACKAGE/bin/sops" --config secrets/sops/assets/.sops.yaml \
-  decrypt secrets/sops/assets/secrets.json > /dev/null
 ```
 
+初回の activation より前に、更新した checkout で検査コマンドをビルドする。
+`personal` でも初回は登録名を指定し、別の PC の鍵を誤って使っていないことを確かめる。
+Nix の `nix-command` と `flakes` がまだ無効なら、上の例と同じ `--extra-experimental-features` を `nix` の直後に加える。
+
+```sh
+p=$(nix build --no-link --print-out-paths .#sops-check)
+sudo "$p/bin/dotfiles-sops-check" --key <host-id>
+```
+
+終了ステータスが `0` なら、登録名と鍵が一致し、その鍵だけで暗号文を復号して MAC を検証できた。
+失敗したら activation に進まず、[検査](#検査)の対象を確認する。宣言か暗号文を直したらコマンドのビルドからやり直す。
 復号が成功するまで旧recipientを外さない。
 併用するhostのrecipientは、登録後も残す。
 
@@ -111,4 +120,17 @@ SOPS鍵の再登録はsystem generationやcontainerの永続dataのrestoreでは
 
 ## 検査
 
-`nix flake check --keep-going` は実機の鍵を使わない。登録時には、上の `stat` で所有者と権限を、差分で新旧の公開鍵と復旧鍵が残っていることを、`decrypt` で新しい鍵が使えることを確かめる。起動後は `gh auth status` でアカウントを確認する。
+`dotfiles-sops-check` はビルド時に取り込んだ `.sops.yaml` と `secrets.json` を読む。作業中のファイルを調べるときは、上の手順でビルドし直す。
+検査は鍵や権限を変更しない。終了ステータスは `0` が合格、`1` が検査失敗、`2` が引数の誤りを示す。
+
+| コマンド | 確かめること |
+|---|---|
+| `dotfiles-sops-check --policy` | `recovery` 一つと各 `host-` の公開鍵を `^secrets\.json$` の規則から alias で一度ずつ参照し、暗号文の recipient と過不足なく一致する。秘密鍵は読まず、復号もしない。 |
+| `sudo dotfiles-sops-check --key <host-id>` | 上記に加え、[鍵の置き場](#鍵の置き場)の所有者と権限が正しく、symlink がない。鍵は指定した `host-<host-id>` の一本だけで、その鍵で復号と MAC の検証に成功する。 |
+| `sudo dotfiles-sops-check --key` | 登録名を指定せず、登録済みのいずれかの host key で同じ検査をする。recovery key は使えない。 |
+
+本人用の構成の activation では、機体ごとの設定なら `--key` に `networking.hostName` を渡す。共通の `personal` だけは登録名を省く。
+起動後は `gh auth status` でアカウントを確認する。
+
+`nix flake check --keep-going` は実機の鍵を読まない。`sops-policy` は宣言と暗号文の照合に加え、`host-nixos` と `host-tcs-a295` が残っていることを確かめる。
+`bootstrap-age-key` は一時的な鍵と暗号文で、鍵の登録、権限、復号の検査を試す。

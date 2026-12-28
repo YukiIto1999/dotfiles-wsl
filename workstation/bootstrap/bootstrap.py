@@ -61,9 +61,16 @@ def main(plans: dict, args: list[str]) -> int:
     print(f"cd {shlex.quote(plan['dotfilesDir'])}")
     print("export NIX_CONFIG='experimental-features = nix-command flakes'")
     if plan["profile"] != "public":
-        print(
-            "# docs/sops-enrollment.md に従い、この機体の鍵で復号できることを確認してください。"
-        )
+        print("# docs/sops-enrollment.md に従い、この PC の鍵を登録してください。")
+        print("p=$(nix build --no-link --print-out-paths .#sops-check)")
+        if options.host == "personal":
+            print("# 登録した host- の後の名前を入力してください。")
+            print('read -r -p "Host ID: " host_id')
+            key_id = '"${host_id:?}"'
+        else:
+            key_id = shlex.quote(options.host)
+        print(f'sudo "$p/bin/dotfiles-sops-check" --key {key_id}')
+        print("# 検査が失敗したら、適用せずに鍵の登録と権限を確認してください。")
     print("nix shell .#git -c git status --short")
     print("# 鍵の登録以外の変更がないことを確認し、適用を承認してから次を実行します。")
     print(

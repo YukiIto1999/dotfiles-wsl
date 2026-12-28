@@ -47,6 +47,13 @@ let
       ${zramGenerator} --reset-device zram0
     fi
   '';
+  orcaScope = {
+    overrideStrategy = "asDropin";
+    text = ''
+      [Scope]
+      ManagedOOMPreference=avoid
+    '';
+  };
   percent = value: "${toString value}%";
 in
 {
@@ -213,17 +220,10 @@ in
       '';
     };
 
-    # orca の daemon は自分で app.slice に scope を作り、全 terminal の pty を持つ。app.slice は oomd が pressure を見る。
-    # 2026-12-14 に --slice の無い受入（8.7 GiB）が app.slice の pressure を 80% 超えに保ち、oomd が pgscan の最も多い daemon（148 MiB）を選んで
-    # orca の全 terminal と、そこから起動した全 session が止まった。daemon は重い走行を持たないので、同じ slice の他の候補を先に選ばせる。
-    # 名前の接頭辞の drop-in は daemon が起動ごとに変える scope 名にも効く
-    systemd.user.units."orca-daemon-.scope" = {
-      overrideStrategy = "asDropin";
-      text = ''
-        [Scope]
-        ManagedOOMPreference=avoid
-      '';
-    };
+    # 2026-12-14 に app.slice の圧迫で oomd が Orca の daemon を選び、全端末が止まった。
+    # 端末を別プロセスが持つ構成でも、起動ごとに変わる scope 名の接頭辞で両者を後回しにする。
+    systemd.user.units."orca-daemon-.scope" = orcaScope;
+    systemd.user.units."orca-terminal-host-.scope" = orcaScope;
 
     # zram-generator は WSL を container と判定して unit 生成を省略するため、
     # 設定と device setup は再利用し、lifecycle だけを専用 service で接続する

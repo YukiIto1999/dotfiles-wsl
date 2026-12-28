@@ -156,7 +156,14 @@ Windows の Chrome 拡張機能から WSL の `omp` を起動するために、�
 }
 ```
 
-- `enable` だけならローカルで使う。PowerShell 7 と Obsidian を入れる（`winget install --exact --id Microsoft.PowerShell`、`winget install --exact --id Obsidian.Obsidian`）。
+どの役割でも PowerShell 7、Obsidian、Vivaldi を入れる。`enable` だけならノートはこの PC でのみ使う。
+
+```powershell
+winget install --exact --id Microsoft.PowerShell
+winget install --exact --id Obsidian.Obsidian
+winget install --exact --id Vivaldi.Vivaldi
+```
+
 - `sync` を選ぶ場合だけ、`paths.drive` に同期先を指定する。Google ドライブを使う場合は `winget install --exact --id Google.GoogleDrive` で入れてログインし、そのフォルダーを開けることを確認する。
 - `backup` を選ぶ場合だけ、`paths.repository` に restic の保存先を指定する。元の[パスワード](secrets.md#ノートのバックアップ)は SOPS からこの PC に配備する。Windows の DPAPI ファイルを別の PC から写さない。
 
@@ -167,7 +174,8 @@ Windows の Chrome 拡張機能から WSL の `omp` を起動するために、�
 1. 既存の自動実行があればタスク スケジューラで無効にし、Obsidian を閉じ、スマホの同期を一時停止する。構成を変えても登録済みの Windows タスクは止まらない。
 2. WSL で `cd ~/environment/obsidian-scripts` を実行し、同リポジトリの README に従う。復元元は `drive`（同期先）、`restic`（バックアップ）、`existing`（手元に復元済み）のいずれか。ローカルだけなら先に手元に復元する。
 3. 例では `bash notes prepare drive --what-if` で予定を確認し、承認後に `bash notes prepare drive` で復元する。既存のノートを上書きしない。保管庫を開いて最近のノートと復習履歴を確かめる。
-4. 同期かバックアップを担当する場合は、旧機と他の端末に新しい変更がないことを確認する。`bash notes activate --what-if` の予定を確認して承認後に `bash notes activate` を実行する。双方向の同期では削除も伝わる。
-5. `dotfiles-doctor` と `bash notes doctor` で点検する。バックアップを担当する場合は `bash notes doctor --check-backup` で実際に世代が読めることも確認する。
+4. 同期かバックアップを始める場合は、旧機と他の端末に新しい変更がないことを確認する。双方向の同期では削除も伝わる。
+5. `bash notes activate --what-if` で予定を確認し、承認後に `bash notes activate` を実行する。**同期とバックアップを両方やめる場合も実行する。** Windows 側の設定を更新し、使わなくなったタスクを無効にして、同期をやめた場合は手動同期のショートカットも削除する。
+6. `dotfiles-doctor` と `bash notes doctor` で点検する。バックアップを担当する場合は `bash notes doctor --check-backup` で実際に世代が読めることも確認する。
 
-保存先や担当を変える場合も、先に旧タスクを無効にし、復元済みの保管庫で `prepare existing` からやり直す。強制同期、`robocopy /MIR`、restic の `forget` や `prune` を承認なしで行わない。
+保存先や担当を変える場合は、先に旧タスクを無効にし、復元済みの保管庫で `bash notes prepare existing` を実行して手順 4 から続ける。PowerShell を直接起動する旧版のタスクがある場合は、[旧タスクからの移行](https://github.com/YukiIto1999/obsidian-scripts#旧タスクからの移行)に従う。強制同期、`robocopy /MIR`、restic の `forget` や `prune` を承認なしで行わない。

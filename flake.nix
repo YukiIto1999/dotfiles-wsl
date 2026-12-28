@@ -98,6 +98,8 @@
         };
       nixosConfigurations = lib.genAttrs hostNames mkHost;
       hostConfig = nixosConfigurations.nixos.config;
+      publicConfig = nixosConfigurations.public.config;
+      bootstrap = pkgs.callPackage ./workstation/bootstrap/package.nix { inherit nixosConfigurations; };
 
       source = self;
       heavyRun = pkgs.callPackage ./toolchain/package/heavy-run/package.nix { };
@@ -122,7 +124,11 @@
     {
       inherit nixosConfigurations;
 
-      packages.${system}.anode-windows = pkgs.callPackage ./toolchain/package/anode.nix { };
+      packages.${system} = {
+        inherit bootstrap;
+        inherit (pkgs) age git sops;
+        anode-windows = pkgs.callPackage ./toolchain/package/anode.nix { };
+      };
 
       checks.${system} = {
         format = runCheck "format" [ pkgs.nixfmt-tree ] ''
@@ -148,10 +154,27 @@
             knowledge/journal/package/entry.sh \
             knowledge/harvest/package/entry.sh
         '';
-        # host 構成の評価だけを強制し、system は build しない
-        evaluation = pkgs.writeText "nixos-toplevel-drv-path" (
-          builtins.unsafeDiscardStringContext hostConfig.system.build.toplevel.drvPath
+        # 各機体の構成の評価だけを強制し、system は build しない
+        evaluation = pkgs.writeText "nixos-toplevel-drv-paths" (
+          lib.concatMapStringsSep "\n" (
+            host:
+            builtins.unsafeDiscardStringContext nixosConfigurations.${host}.config.system.build.toplevel.drvPath
+          ) hostNames
         );
+        bootstrap =
+          assert publicConfig.sops.secrets == { } && publicConfig.sops.templates == { };
+          assert !(publicConfig.virtualisation.oci-containers.containers ? hindsight);
+          assert !(publicConfig.dotfiles.agents.mcpServers ? memory);
+          assert hostConfig.virtualisation.oci-containers.containers ? hindsight;
+          runCheck "bootstrap"
+            [
+              pkgs.git
+              pkgs.python3
+            ]
+            ''
+              python3 -B ${./workstation/bootstrap}/repositories_test.py
+              python3 -B ${./workstation/bootstrap}/bootstrap_test.py ${bootstrap.plans}
+            '';
         git-hooks =
           runCheck "git-hooks"
             [

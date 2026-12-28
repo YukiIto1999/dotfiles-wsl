@@ -40,7 +40,7 @@ dotfiles-rebuild
 
 ## 新しいhostの登録
 
-対象hostのprofileは、鍵の登録前にcommitしたsourceとして用意する。
+`public` ではこの手順は不要。本人用の構成は鍵の登録前にコミットしておく。`personal` を複数台で使うときも、以下の `<host-id>` は PC ごとに違う名前にする。
 新しいホストのcheckoutのrootで、同じflakeのageとSOPSを取得する。
 
 ```sh
@@ -88,9 +88,9 @@ sudo env SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt \
 併用するhostのrecipientは、登録後も残す。
 
 ```sh
-git diff --check
-git diff -- secrets/sops/assets/.sops.yaml secrets/sops/assets/secrets.json
-git status --short
+nix shell .#git -c git diff --check
+nix shell .#git -c git diff -- secrets/sops/assets/.sops.yaml secrets/sops/assets/secrets.json
+nix shell .#git -c git status --short
 ```
 
 変更は上記の暗号化済みファイル二つだけにし、復号の確認後にrecovery keyの外部媒体を取り外す。
@@ -111,7 +111,4 @@ SOPS鍵の再登録はsystem generationやcontainerの永続dataのrestoreでは
 
 ## 検査
 
-`sops-policy`は、`keys`の宣言、`creation_rules`の参照、暗号文のrecipientの一致と重複の不在を検査する。
-recovery anchorがちょうど一つ、`host-`anchorが一つ以上あり、登録済みhostのanchorが存在することも検査する。
-`bootstrap-age-key`は鍵のownerとmode、symlink拒否、実際のage/SOPS復号、初回commitから通常のrebuildへ進む継続手順を検査する。
-これらのfixtureは一時directoryを使い、実機の鍵、profile、service、WSLを変更しない。
+`nix flake check --keep-going` は実機の鍵を使わない。登録時には、上の `stat` で所有者と権限を、差分で新旧の公開鍵と復旧鍵が残っていることを、`decrypt` で新しい鍵が使えることを確かめる。起動後は `gh auth status` でアカウントを確認する。

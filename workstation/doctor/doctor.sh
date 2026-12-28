@@ -7,6 +7,10 @@ minimum_free_gib=@minimumFreeGiB@
 hindsight_url=@hindsightUrl@
 omp_broker_url=@ompBrokerUrl@
 standard_dir=@standardDir@
+host=@hostName@
+profile=@profile@
+distro=@distroName@
+powershell=@powershell@
 
 failures=0
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -24,10 +28,18 @@ else
   warn "running system revision ${running:-unknown} differs from HEAD ${head:0:12}" "run dotfiles-rebuild after committing"
 fi
 
-# 2. Failed units, system and user.
-failed_system=$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd' ')
-failed_user=$(systemctl --user --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd' ')
-if [ -z "$failed_system$failed_user" ]; then
+# The same plan drives first boot, post-login clones and this offline check.
+if dotfiles-bootstrap "$host" --check; then
+  pass "repositories for $host ($profile)"
+else
+  fail "missing or conflicting repository for $host" "resolve conflicts first; dotfiles-bootstrap $host --finish only clones missing checkouts"
+fi
+
+# 2. Failed units, system and user. An unreachable bus is not an empty list.
+if ! failed_system=$(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd' ') ||
+   ! failed_user=$(systemctl --user --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd' '); then
+  fail "cannot query systemd" "check systemctl status and systemctl --user status from a WSL login"
+elif [ -z "$failed_system$failed_user" ]; then
   pass "no failed systemd units"
 else
   fail "failed units: ${failed_system:-} ${failed_user:-}" "journalctl -u UNIT (system) or journalctl --user -u UNIT (user) shows the cause"
@@ -111,11 +123,19 @@ else
     "close the Orca tab, or quit OMP there and run omp --resume <session file> to reload it on the current build"
 fi
 
-# 8. Knowledge services.
-if curl -fsS -m 5 "$hindsight_url/health" >/dev/null 2>&1; then
-  pass "Hindsight answers at $hindsight_url"
-else
-  fail "Hindsight does not answer at $hindsight_url" "systemctl status docker-hindsight.service"
+# 8. Account-backed services are absent on a public machine.
+if [ "$profile" != public ]; then
+  if [ -s "$HOME/.config/gh/hosts.yml" ] && git config --global --includes --get user.name >/dev/null &&
+     git config --global --includes --get user.email >/dev/null; then
+    pass "Git identity and gh configuration available locally"
+  else
+    fail "missing Git identity or gh configuration" "check docs/sops-enrollment.md and the activation log; then run gh auth status"
+  fi
+  if curl -fsS -m 5 "$hindsight_url/health" >/dev/null 2>&1; then
+    pass "Hindsight answers at $hindsight_url"
+  else
+    fail "Hindsight does not answer at $hindsight_url" "systemctl status docker-hindsight.service"
+  fi
 fi
 
 # 9. The auth broker refreshes the OMP logins. Sessions started while it is down fall back to agent.db.
@@ -149,19 +169,32 @@ for name in standard-apply standard-conformance standard-feedback standard-updat
   fi
 done
 if [ ! -d "$standard_dir/skills" ]; then
-  warn "architecture-standard checkout missing at $standard_dir" "git clone https://github.com/YukiIto1999/architecture-standard $standard_dir"
+  fail "architecture-standard checkout missing at $standard_dir" "dotfiles-bootstrap $host --finish"
 elif [ -n "$stale" ]; then
-  warn "architecture-standard skills not served from $standard_dir: $stale" "dotfiles-rebuild"
+  fail "architecture-standard skills not served from $standard_dir: $stale" "check the checkout and run dotfiles-rebuild"
 elif [ -n "$broken" ]; then
-  warn "skills without a source: $broken" "restore the skill in its checkout or drop it from agents/module.nix"
+  fail "skills without a source: $broken" "restore the skill in its checkout or drop it from agents/module.nix"
 else
   pass "all skills resolve; architecture-standard skills come from $standard_dir"
 fi
 
-# 11. Test containers left by interrupted tests. testcontainers-rs has no reaper (Ryuk), so a killed, aborted or
+# 12. Windows prerequisites. Use the script in the running generation, not a mutable checkout.
+if [ -n "${WSL_DISTRO_NAME:-}" ] && [ "$WSL_DISTRO_NAME" != "$distro" ]; then
+  fail "WSL distribution is $WSL_DISTRO_NAME, expected $distro" "check dotfiles.workstation.wsl.distroName in hosts/$host.nix"
+fi
+if windows_check=$(/bin/wslpath -w @windowsCheck@) &&
+   timeout 30 "$powershell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$windows_check" -DistroName "$distro" @notes@; then
+  pass "Windows interop and prerequisites"
+else
+  fail "Windows prerequisites or WSL interop" "see docs/windows.md; run windows.ps1 from Windows to isolate interop failures"
+fi
+
+# 13. Test containers left by interrupted tests. testcontainers-rs has no reaper (Ryuk), so a killed, aborted or
 #     failed-to-start test leaves its containers running or stopped, and nothing removes them on its own.
 #     Six hours is longer than any test run here; younger containers may still belong to a running test.
-if command -v docker >/dev/null 2>&1; then
+if ! timeout 10 docker info --format '{{.ServerVersion}}' >/dev/null 2>&1; then
+  fail "Docker daemon unavailable" "systemctl status docker; check docker group membership after logging back in"
+else
   now=$(date +%s)
   stale_ids=()
   while read -r id created; do

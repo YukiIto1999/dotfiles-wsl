@@ -1,17 +1,26 @@
 {
   config,
+  lib,
   pkgs,
+  self,
   ...
 }:
 
 let
   cfg = config.dotfiles.workstation;
+  bootstrap = self.packages.${pkgs.stdenv.hostPlatform.system}.bootstrap;
   substitutions = {
-    "@dotfilesDir@" = cfg.dotfilesDir;
+    "@dotfilesDir@" = lib.escapeShellArg cfg.dotfilesDir;
+    "@hostName@" = lib.escapeShellArg config.networking.hostName;
+    "@profile@" = cfg.profile;
+    "@distroName@" = lib.escapeShellArg cfg.wsl.distroName;
+    "@powershell@" = lib.escapeShellArg cfg.wsl.powershellCommand;
+    "@windowsCheck@" = toString (pkgs.writeText "windows.ps1" (builtins.readFile ../wsl/windows.ps1));
+    "@notes@" = lib.optionalString cfg.wsl.notes "-Notes";
     "@minimumFreeGiB@" = toString cfg.nix.minimumFreeGiB;
     "@hindsightUrl@" = "http://127.0.0.1:3111";
     "@ompBrokerUrl@" = config.dotfiles.agents.ompBrokerUrl;
-    "@standardDir@" = cfg.standardDir;
+    "@standardDir@" = lib.escapeShellArg cfg.standardDir;
   };
   doctor = pkgs.writeShellApplication {
     name = "dotfiles-doctor";
@@ -22,6 +31,7 @@ let
       "pipefail"
     ];
     runtimeInputs = with pkgs; [
+      bootstrap
       coreutils
       curl
       findutils
@@ -37,5 +47,8 @@ let
   };
 in
 {
-  environment.systemPackages = [ doctor ];
+  environment.systemPackages = [
+    bootstrap
+    doctor
+  ];
 }

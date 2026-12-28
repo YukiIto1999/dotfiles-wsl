@@ -1,13 +1,29 @@
 # dotfiles-wsl
 
 WSL2 上の NixOS で、AI agent と一緒に開発するための個人用の開発機を、一つの flake で宣言する。
-対象は x86_64 の NixOS-WSL で、主ユーザーの既定名は `nixos`。他の所有者が使う場合は、Git の身元、アカウント、secret を自分のものに置き換える。
+対象は x86_64 の NixOS-WSL で、主ユーザーの既定名は `nixos`。
+
+## 別の PC に構築する
+
+[Windows の準備](docs/windows.md)を済ませ、NixOS-WSL で次のどちらかを実行する。Git の事前インストールは不要。
+
+```bash
+# 公開構成。個人の鍵がなくても使える
+nix --extra-experimental-features 'nix-command flakes' run github:YukiIto1999/dotfiles-wsl#bootstrap -- public
+
+# 本人用。SOPS の鍵を登録して、起動後に日誌とノートのリポジトリも取得する
+nix --extra-experimental-features 'nix-command flakes' run github:YukiIto1999/dotfiles-wsl#bootstrap -- personal
+```
+
+最初のコマンドは公開リポジトリを取得し、次の操作を表示する。既存の作業や Windows の設定は書き換えない。
+[初回起動と本人確認](docs/operations.md#新しいpcへの導入)を済ませたら `dotfiles-bootstrap <機体名> --finish` で残りを取得し、全体を点検する。履歴やノート本体を引き継ぐ場合は[データの復旧](docs/recovery.md)も行う。
 
 ## 持つもの
 
 | 場所 | 内容 |
 |---|---|
-| `hosts/` | host ごとの事実（WSLの資源、drive、nixの並列度、memoryの上限） |
+| `hosts/` | 公開・本人用の構成と各機体の差分（WSL の資源、ドライブ、定時処理） |
+| `workstation/bootstrap/` | 機体ごとの取得先、初回の取得、起動後の点検 |
 | `workstation/` | NixOS-WSL、nix、user、locale、font、storage、memoryの保護、Docker、`dotfiles-rebuild`、`dotfiles-doctor` |
 | `secrets/`、`identity/` | sops で暗号化した secret、GitHub account と Git の身元 |
 | `toolchain/` | CLI、language server、Git の設定と global hook |

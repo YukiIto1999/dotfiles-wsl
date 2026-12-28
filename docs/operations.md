@@ -4,39 +4,70 @@
 
 ## 新しいPCへの導入
 
-1. Windowsで NixOS-WSL の公式 release（x86_64、このrepoと同じ 26.05 系列）を取得し、SHA-256 を照合して import する。登録名と保存先は空いているものを使う。
+[Windows の準備](windows.md)で NixOS-WSL を起動する。以降は `nixos` ユーザーで作業する。別の PC で過去の記憶やノートも使うなら、先に[引き継ぐデータ](recovery.md#復旧対象)とバックアップを確認する。
 
-   ```powershell
-   wsl.exe --import 'NixOS' 'D:\WSL\NixOS' .\nixos.wsl --version 2
-   wsl.exe --distribution 'NixOS' --user nixos
-   ```
+### 1. 構成を選んで公開リポジトリを取得する
 
-2. 初期imageにはGitとflakeが無いので、一時的なshellで clone する。
+| 指定する名前 | 用途 | 初回に必要なもの |
+|---|---|---|
+| `public` | NixOS、Home Manager、Docker、開発道具、OMP と agy、標準とスキル。個人の Git 設定、GitHub MCP、Hindsight なし | 公開リポジトリへの接続 |
+| `personal` | 公開構成に本人の Git 設定、GitHub MCP、モデルの初期設定、Hindsight、日誌とノートのリポジトリを追加 | その PC の新しい鍵と、登録に使う復旧鍵 |
+| `nixos`、`tcs-a295` | 登録済みの機体の復旧専用。前者は定時処理と Windows のノート連携あり。後者は `account` 構成で、本人の認証と記憶を使うが日誌とノートは取得しない | 対象機体の鍵、または新しい鍵の登録 |
 
-   ```bash
-   export NIX_CONFIG=$'experimental-features = nix-command flakes'
-   nix shell nixpkgs#git --command bash
-   mkdir -p ~/environment && git clone https://github.com/YukiIto1999/dotfiles-wsl ~/environment/dotfiles-wsl
-   cd ~/environment/dotfiles-wsl
-   ```
+新しい PC には既存機の名前を流用しない。`public` と `personal` には追加ドライブ、機体固有のメモリ上限、日誌の自動送信を設定していない。`public` は新規構築用で、既存のホームから以前の鍵や履歴を消す機能ではない。
 
-3. host を選ぶ。`hosts/<host>.nix` の file 名が host 名になる。新しい host は既存の file を写して、WSLの資源・drive・登録名を書き換え、信頼できる環境で commit しておく。
-4. [SOPSの鍵](sops-enrollment.md#新しいhostの登録)に従って host key を作り、recipient に加える。復号できることを確かめてから次へ進む。
-5. 手順2で開いた git 入りの shell で、利用者のまま最初の世代を作り、WSLを再起動する。root で checkout を読むと、git が所有者の違いを理由に拒否する。
+```bash
+export NIX_CONFIG='experimental-features = nix-command flakes'
+nix run github:YukiIto1999/dotfiles-wsl#bootstrap -- personal
+cd ~/environment/dotfiles-wsl
+```
 
-   ```bash
-   nixos-rebuild boot --sudo --flake ".#<host>"
-   ```
+以降の例は `personal`。公開構成なら `public` に置き換える。すでに手元にこのリポジトリがあれば、そのルートで `nix run .#bootstrap -- personal` としてもよい。取得先は `~/environment/` の `dotfiles-wsl` と `architecture-standard`。どちらも既存のチェックアウトは更新しない。手元の版が古ければ、ローカルの作業と取得元を確認してから自分で更新する。
 
-   ```powershell
-   wsl.exe --terminate 'NixOS'
-   ```
+機体名、WSL の登録名や資源を変えるなら、`hosts/<機体名>.nix` に差分だけを置く。例えば、次の宣言は本人用の構成に別の登録名を指定する。公開構成なら `./public.nix` を使う。
 
-6. 再ログイン後、enrollment の差分（`secrets/sops/assets/.sops.yaml` と `secrets.json`）を commit し、`dotfiles-rebuild` で HEAD を適用する。
-7. `omp` を起動して `/login` で各providerへログインする（subscription の OAuth）。`gh auth status` で GitHub account を確かめる（tokenはsopsから配られる）。
-8. `dotfiles-doctor` の FAIL が無いことを確かめる。WARN は表示された操作で対処するか、理由が分かっていれば残してよい。
+```nix
+{
+  imports = [ ./personal.nix ];
+  dotfiles.workstation.wsl.distroName = "NixOS-Laptop";
+}
+```
 
-Windows の `.wslconfig` はこのrepoからは書き換えない。`dotfiles-wsl-config` が表示する値を自分で反映する。
+新しいファイルを信頼できる環境で検査してコミットし、新しい PC のチェックアウトに反映する。`nix run .#bootstrap -- <機体名>` からはその名前を使う。複数台で同じ日誌を書いたり、同期先へ同時に送ったりしないように、定時処理は担当する機体だけで有効にする。
+
+### 2. 鍵を登録して最初の世代を作る
+
+**公開構成では鍵の登録を飛ばす。** 本人用では [SOPS の鍵](sops-enrollment.md#新しいhostの登録)に従い、この PC 固有の鍵で復号できることを確認する。以前の PC から秘密鍵をコピーしない。復旧鍵がなければ、登録できるまで公開構成を使う。
+
+最初の適用だけは作業中のファイルも入る。鍵の登録以外の変更がなく、選んだ機体の構成でよいと確認してから実行する。Git はこのコマンドの間だけ用意する。チェックアウトを読むプロセスは root にしない。
+
+```bash
+nix shell .#git -c git status --short
+# 鍵の登録以外の変更があれば、ここで止める。
+nix shell .#git -c nixos-rebuild boot --sudo --flake .#personal
+```
+
+作業中のセッションを閉じ、停止してよいことを確認したら Windows から対象だけを再起動する。`NixOS` は実際の登録名に合わせる。
+
+```powershell
+wsl.exe --terminate NixOS
+wsl.exe --distribution NixOS --user nixos
+```
+
+### 3. 本人確認、残りの取得、点検
+
+1. 本人用で鍵を登録した場合は `~/environment/dotfiles-wsl` で `.sops.yaml` と `secrets.json` の登録差分だけを一緒にコミットし、`dotfiles-rebuild` でそのコミットを適用する。ほかの PC で同じ暗号文を使うには、承認を得てから変更を共有する。
+2. 本人用では `gh auth status` で GitHub の認証を確認する。トークンは SOPS から配るため `gh auth login` は使わない。公開構成では本人の Git の身元も配らない。コミットするなら対象リポジトリで `git config user.name` と `git config user.email` を設定する。
+3. `dotfiles-bootstrap personal --finish` を実行する。本人用では `~/environment/agent-journal` と `~/environment/obsidian-scripts` を取得する。ノート本体の復元、同期とバックアップの開始は[別の操作](windows.md)。リポジトリを取得しただけでは始まらない。
+4. OMP は `/login`、agy は[専用のログイン](tools.md#antigravity-cliagy)で、利用するサービスに本人がログインする。OMP の `/mcp` と実際の対話で接続を確認する。復元するデータがあれば、[復旧対象ごとの成功条件](recovery.md#復旧対象)も確認する。
+
+`--finish` は取得に成功すると `dotfiles-doctor` を実行する。`FAIL` は案内に従って解消し、`WARN` はその機体で必要か判断する。再点検は `dotfiles-doctor`。点検はログインの有効性、外部への送信、履歴の復元までは試さない。`nixos` を復旧する場合は定時の照合先 `~/projects/libraries/contract-generator` も取得する。初回は同リポジトリの `CONTRIBUTING.md` に従い `devenv shell` で `npm ci` と `npm run prepare:native` を済ませる。
+
+### 再実行と失敗時の扱い
+
+`dotfiles-bootstrap <機体名> --check` は配置だけを通信なしで確認する。`--finish` は指定した機体で起動した後に使う。どちらも `pull`、ブランチの切り替え、リモートの書き換えはしない。取得先に別のリポジトリ、通常のディレクトリ、リンクがあれば、内容を確認して自分で退避する。途中で止まっても取得済みのものは残る。同じコマンドをやり直せば足りないものだけ取得する。
+
+終了コードは `0` が成功、`1` が未設定・失敗（点検の `FAIL` を含む）、`2` が引数の誤り、`3` が一部を取得した後の取得失敗、`130` が中断。結果は標準出力、取得できなかった場所と対処は標準エラー出力に出る。
 
 ## 変更と適用
 

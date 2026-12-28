@@ -20,6 +20,8 @@ root ext4では、作業中に走るdiscard（mount option）とfstrimを使わ�
 | Atuin | `~/.local/share/atuin/`と`~/.config/atuin/`。history DB、record DB、keyを含む | 既知の履歴を検索でき、同期が無効である |
 | OMP | `~/.omp/agent/`の可変DB、config、sessions | 引き継ぐsessionを開け、新しいsessionも起動できる |
 | project memory | Dockerの`hindsight-data` named volume | 既知の保存済み文書を同じproject scopeで取得できる |
+| 日誌と解説資料 | 日誌の共有済みの分は `agent-journal` から取得。手元だけの変更と Git 管理外の `~/environment/explainers/`（読者ペルソナを含む）は別途退避 | 最新の日誌と必要な解説資料が開ける |
+| ノート | `obsidian-scripts` が持つのは導入手順と設定。ノート本体、バックアップ、Windows の鍵は[Windows の準備](windows.md)に従い、同期を有効にする前に復旧 | 既知のノートが開き、バックアップを読める |
 | host key | `/var/lib/sops-nix/key.txt` | 所有者とmodeを満たし、当該hostの暗号文を復号できる |
 | Windows | distribution登録名、`.wslconfig`、Windows上のrepositoryと追加drive | 登録名と資源を確認し、URL、file、directoryの相互操作を実行できる |
 

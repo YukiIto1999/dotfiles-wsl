@@ -19,6 +19,10 @@ agentの完了と品質の判定は、harness（OMP）、各projectの検査、�
 | agentの設定 | `agents/` | clientのbinaryと起動wrapper（OMP、agy）、OMPの設定、MCP server、方針（`AGENTS.md`、`RULES.md`）、出力に応じて差し込むrule（`rules/`）、skill |
 | 知識 | `knowledge/` | Hindsight（記憶）、記憶の実行環境とMCP、日誌、訂正の収穫 |
 
+`hosts/` のファイル名が機体名になる。`public` は鍵を使わない。`account` は SOPS の鍵で本人の身元と記憶基盤を使い、`personal` はさらに日誌とノートのリポジトリを取得する。定時送信、ドライブ、Windows のノート連携は機体ごとに選ぶ。
+
+[初回構築](operations.md#新しいpcへの導入)では、起動前に必要な公開リポジトリと認証後に取得するリポジトリを分ける。取得と点検は同じ機体の宣言を使う。既存のチェックアウトには未送信の変更があり得るので、既定ブランチの取得は新規作成時だけ行う。システムの切り替えや Windows の設定変更は取得とは別の操作とする。
+
 `agents/`の方針、rule、local skillはNixの外の本文で、`~/.omp/agent`などからcheckoutへlinkする。編集は再buildなしで次の読込から効く。agy（Antigravity CLI）には方針の`AGENTS.md`、skill、MCP serverを`~/.gemini`へ同じ宣言から配り、OMP固有のrule、hook、subagentは配らない。
 upstreamのskillはflake inputの固定sourceから配る。architecture-standardのskillは、agentが本文を読むcheckout（`dotfiles.workstation.standardDir`）へlinkし、本文とskillを同じ版にする。公開版のcloneから配っていた間は、本文の改訂がskillに届かず、`property-testing`が本文より一つ前の版のまま配られていた（2026-12-04）。
 

@@ -86,10 +86,6 @@ in
         );
       message = "Git の身元とプロジェクト・記憶の定時処理には account または personal が必要です。";
     }
-    {
-      assertion = cfg.profile == "personal" || !cfg.wsl.notes;
-      message = "Windows のノート連携には personal が必要です。";
-    }
   ];
   config.system.stateVersion = "25.11";
 }

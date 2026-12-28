@@ -4,12 +4,12 @@
   Read-only check of the Windows side of a dotfiles-wsl machine.
 
 .DESCRIPTION
-  Reports whether Windows can run the NixOS-WSL distribution of this repository, and with -Notes
+  Reports whether Windows can run the NixOS-WSL distribution of this repository, and with -NotesConfig
   whether the Windows notes setup can be deployed. It reads the registry, CIM and files only: it
   installs nothing, writes nothing, starts no WSL instance and uses no network. Every WARN and FAIL
   names the manual next step; docs/windows.md is the procedure.
 
-  -Notes            also check the Windows notes setup (hosts that keep notes on Windows)
+  -NotesConfig FILE also check the roles and locations in the host's UTF-8 notes.json
   -DistroName NAME  WSL distribution name, dotfiles.workstation.wsl.distroName (default NixOS)
   -Image PATH       verify a downloaded nixos.wsl against the pinned release before import
   -Location DIR     check that DIR is unused before importing into it
@@ -24,6 +24,8 @@
 #>
 
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 otherwise sends localized paths to WSL in the legacy code page.
+if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
 trap {
   [Console]::Error.WriteLine("windows.ps1: check error: $_")
   exit 2
@@ -31,18 +33,17 @@ trap {
 # Arguments are parsed by hand: PowerShell parameter binding errors exit 1, which would read as a FAIL.
 function Usage([string]$Problem) {
   [Console]::Error.WriteLine("windows.ps1: $Problem")
-  [Console]::Error.WriteLine('Usage: windows.ps1 [-Notes] [-DistroName NAME] [-Image PATH] [-Location DIR]')
+  [Console]::Error.WriteLine('Usage: windows.ps1 [-NotesConfig FILE] [-DistroName NAME] [-Image PATH] [-Location DIR]')
   exit 2
 }
-$Notes = $false
+$NotesConfig = $null
 $DistroName = 'NixOS'
 $Image = $null
 $Location = $null
 $argv = $args
 for ($i = 0; $i -lt $argv.Count; $i++) {
   switch ($argv[$i]) {
-    '-Notes' { $Notes = $true }
-    { $_ -in '-DistroName', '-Image', '-Location' } {
+    { $_ -in '-NotesConfig', '-DistroName', '-Image', '-Location' } {
       if (++$i -ge $argv.Count -or -not $argv[$i] -or $argv[$i] -like '-*') { Usage "$_ needs a value" }
       Set-Variable -Name $_.TrimStart('-') -Value $argv[$i]
     }
@@ -56,11 +57,26 @@ $release = '2605.7.2'
 $imageUrl = "https://github.com/nix-community/NixOS-WSL/releases/download/$release/nixos.wsl"
 $imageSha256 = 'e7180ad555fdcb8e1e057e2ef056de467603a5e502ff8531053738371be3f6b9'
 
-# Windows notes layout; the deployment itself belongs to the private obsidian-scripts checkout.
-$notesVault = 'D:\Notes'
-$notesBackup = 'E:\NotesBackups\restic-notes'
-$notesDrive = 'G:\'
-$notesTools = 'D:\NotesTools'
+# Read the same four paths as obsidian-scripts. A null destination opts out of that task.
+if ($NotesConfig) {
+  $layout = Get-Content -LiteralPath $NotesConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+  $fields = @($layout.PSObject.Properties.Name)
+  if ($fields.Count -ne 4) { Usage 'expected a notes.json object with notes, tools, drive and repository' }
+  $roots = @()
+  foreach ($key in 'notes', 'tools', 'drive', 'repository') {
+    if ($fields -cnotcontains $key) { Usage "missing notes.json field: $key" }
+    $value = $layout.$key
+    if ($null -eq $value -and $key -in 'drive', 'repository') { continue }
+    if ($value -isnot [string] -or $value -notmatch '^[a-z]:\\[^\\/:*?"<>|%\p{Cc}]+(\\[^\\/:*?"<>|%\p{Cc}]+)*$' -or
+        $value -match '[. ](\\|$)') { Usage "invalid Windows directory: $key" }
+    $root = "$value\"
+    foreach ($other in $roots) {
+      if ($root.StartsWith($other, [StringComparison]::OrdinalIgnoreCase) -or
+          $other.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { Usage 'notes directories must not overlap' }
+    }
+    $roots += $root
+  }
+}
 
 $script:failures = 0
 $script:warnings = 0
@@ -159,23 +175,30 @@ $relayManifest = if (Test-Path -LiteralPath $relayKey) { (Get-Item -LiteralPath 
 Optional 'omp browser relay host' (First @($relayManifest)) 'register the native host by hand (docs/windows.md)'
 Optional 'Anode' (First @("$local\Programs\Anode\anode.exe")) 'install the pinned release from WSL (docs/tools.md); then anode doctor --json'
 
-# 9. Windows notes (-Notes): prerequisites fail, an undeployed setup warns.
-if ($Notes) {
+# 9. Check only the requested roles. Do not start sync, unlock backups or register tasks.
+if ($NotesConfig) {
   $pwsh = First @((Join-Path $programFiles 'PowerShell\7\pwsh.exe'))
   if ($pwsh) { Pass "PowerShell 7 at $pwsh" } else { Fail 'PowerShell 7 is not installed' 'winget install --exact --id Microsoft.PowerShell' }
   $obsidian = First @("$local\Programs\Obsidian\Obsidian.exe", (Join-Path $programFiles 'Obsidian\Obsidian.exe'))
   if ($obsidian) { Pass "Obsidian at $obsidian" } else { Fail 'Obsidian is not installed' 'winget install --exact --id Obsidian.Obsidian' }
-  if (Test-Path -LiteralPath $notesDrive) { Pass "Google Drive drive $notesDrive exists" }
-  else { Fail "drive $notesDrive does not exist" 'winget install --exact --id Google.GoogleDrive, sign in and mount it as G:' }
-  if (Test-Path -LiteralPath $notesVault) { Pass "notes vault $notesVault exists" }
-  else { Fail "notes vault $notesVault does not exist" 'restore it from Google Drive or the restic backup (obsidian-scripts README)' }
-  if (Test-Path -LiteralPath $notesBackup) { Pass "notes backup repository $notesBackup exists" }
-  else { Fail "notes backup repository $notesBackup does not exist" 'connect the backup disk as E:' }
-
-  if (Test-Path -LiteralPath "$notesTools\ScriptTask.exe") { Pass "notes sync and backup are deployed to $notesTools" }
-  else { Warn "notes sync and backup are not deployed to $notesTools" 'review pwsh -File <checkout>\install.ps1 -WhatIf, then run it without -WhatIf after approval' }
-  if (Test-Path -LiteralPath "$notesTools\restic\password.dpapi") { Pass 'restic password file exists' }
-  else { Warn 'restic password file does not exist' 'create it with the obsidian-scripts backup procedure, using the same value as SOPS notes/restic_password' }
+  if (Test-Path -LiteralPath $layout.notes -PathType Container) { Pass "notes vault $($layout.notes) exists" }
+  else { Fail "notes vault $($layout.notes) does not exist" 'restore notes before activation (obsidian-scripts README)' }
+  if ($layout.drive) {
+    if (Test-Path -LiteralPath $layout.drive -PathType Container) { Pass "notes sync folder $($layout.drive) exists" }
+    else { Fail "notes sync folder $($layout.drive) does not exist" 'sign in to Google Drive and check the sync folder' }
+  }
+  if ($layout.repository) {
+    if (Test-Path -LiteralPath $layout.repository -PathType Container) { Pass "notes backup repository $($layout.repository) exists" }
+    else { Fail "notes backup repository $($layout.repository) does not exist" 'connect the backup disk and check the repository path' }
+    if (Test-Path -LiteralPath "$($layout.tools)\restic\password.dpapi" -PathType Leaf) { Pass 'restic password file exists' }
+    else { Warn 'restic password file does not exist' 'run bash notes prepare as the Windows user (obsidian-scripts README)' }
+  }
+  if (Test-Path -LiteralPath $layout.tools -PathType Container) { Pass "notes tools folder $($layout.tools) exists" }
+  else { Warn "notes tools are not deployed to $($layout.tools)" 'review bash notes prepare existing --what-if after restoring the vaults' }
+  if ($layout.drive -or $layout.repository) {
+    if (Test-Path -LiteralPath "$($layout.tools)\ScriptTask.exe" -PathType Leaf) { Pass 'notes task runner exists' }
+    else { Warn 'notes task runner is missing' 'review bash notes activate --what-if after verifying the restored notes' }
+  }
 }
 
 Write-Output "windows.ps1: $script:failures failed, $script:warnings warnings (docs/windows.md)"

@@ -19,7 +19,11 @@ agentの完了と品質の判定は、harness（OMP）、各projectの検査、�
 | agentの設定 | `agents/` | clientのbinaryと起動wrapper（OMP、agy）、OMPの設定、MCP server、方針（`AGENTS.md`、`RULES.md`）、出力に応じて差し込むrule（`rules/`）、skill |
 | 知識 | `knowledge/` | Hindsight（記憶）、記憶の実行環境とMCP、日誌、訂正の収穫 |
 
-`hosts/` のファイル名が機体名になる。`public` は鍵を使わない。`account` は SOPS の鍵で本人の身元と記憶基盤を使い、`personal` はさらに日誌とノートのリポジトリを取得する。定時送信、ドライブ、Windows のノート連携は機体ごとに選ぶ。
+`hosts/` 直下のファイル名が機体名になる。`public` は鍵を使わない。`account` は SOPS の鍵で本人の身元と記憶基盤を使い、`personal` はさらに日誌とノートのリポジトリを取得する。
+
+- `hosts/hardware/` に機体の資源、ドライブとフォルダーの配置を置く。ここだけを取り込んでも定時処理は始まらない。
+- `hosts/<機体名>.nix` で担当する処理を選ぶ。複数台で使える定時検査の定義は `hosts/roles/` に置く。ノートの導入と点検には、必要な保存先だけを `/etc/dotfiles/notes.json` で渡す。パスワードや鍵は入れない。
+- [履歴や記憶の移行](recovery.md)と Windows のタスクの登録は、構成の適用から切り離す。構成を戻しても復元したデータやタスクは戻らない。
 
 [初回構築](operations.md#新しいpcへの導入)では、起動前に必要な公開リポジトリと認証後に取得するリポジトリを分ける。取得と点検は同じ機体の宣言を使う。既存のチェックアウトには未送信の変更があり得るので、既定ブランチの取得は新規作成時だけ行う。システムの切り替えや Windows の設定変更は取得とは別の操作とする。
 

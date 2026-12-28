@@ -13,7 +13,6 @@ let
   contextDevKey = "contextdev/api_key";
   contextDevEnrolled = builtins.elem contextDevKey cfg.secrets.paths;
   tcsOcrReleaseKey = "tcs-ocr-release/nix-signing-key";
-  tcsOcrReleaseEnrolled = builtins.elem tcsOcrReleaseKey cfg.secrets.paths;
   selection = cfg.toolchain.enabledLsp;
   unknownSelection = lib.unique (
     builtins.filter (id: !builtins.hasAttr id cfg.toolchain.lspRegistry) selection
@@ -246,8 +245,16 @@ in
     owner = cfg.workstation.username;
   };
 
+  options.dotfiles.toolchain.tcsOcrReleaseSigning = lib.mkEnableOption "tcs-ocr-beta のリリース署名";
+  config.assertions = [
+    {
+      assertion = !cfg.toolchain.tcsOcrReleaseSigning || builtins.elem tcsOcrReleaseKey cfg.secrets.paths;
+      message = "リリース署名には本人の構成と SOPS の ${tcsOcrReleaseKey} が必要です。";
+    }
+  ];
+
   # tcs-ocr-beta の release.sh が主 user で読み、nix copy の secret-key に path で渡す
-  config.sops.secrets.${tcsOcrReleaseKey} = lib.mkIf tcsOcrReleaseEnrolled {
+  config.sops.secrets.${tcsOcrReleaseKey} = lib.mkIf cfg.toolchain.tcsOcrReleaseSigning {
     owner = cfg.workstation.username;
   };
 

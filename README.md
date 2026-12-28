@@ -16,13 +16,14 @@ nix --extra-experimental-features 'nix-command flakes' run github:YukiIto1999/do
 ```
 
 最初のコマンドは公開リポジトリを取得し、次の操作を表示する。既存の作業や Windows の設定は書き換えない。
-[初回起動と本人確認](docs/operations.md#新しいpcへの導入)を済ませたら `dotfiles-bootstrap <機体名> --finish` で残りを取得し、全体を点検する。履歴やノート本体を引き継ぐ場合は[データの復旧](docs/recovery.md)も行う。
+本人用でも、日誌の送信、記憶の収穫、定時検査、[ノートの同期とバックアップ](docs/windows.md#windows-のノート)は既定で無効。担当する処理と保存先は[機体ごとに選ぶ](docs/operations.md#機体の役割を選ぶ)。
+[初回起動と本人確認](docs/operations.md#新しいpcへの導入)を済ませたら `dotfiles-bootstrap <機体名> --finish` で残りを取得し、全体を点検する。[会話履歴、記憶、ノートの復旧](docs/recovery.md)は別に行う。
 
 ## 持つもの
 
 | 場所 | 内容 |
 |---|---|
-| `hosts/` | 公開・本人用の構成と各機体の差分（WSL の資源、ドライブ、定時処理） |
+| `hosts/` | 公開・本人用の構成と機体ごとの役割。資源とドライブ配置は `hosts/hardware/` |
 | `workstation/bootstrap/` | 機体ごとの取得先、初回の取得、起動後の点検 |
 | `workstation/` | NixOS-WSL、nix、user、locale、font、storage、memoryの保護、Docker、`dotfiles-rebuild`、`dotfiles-doctor` |
 | `secrets/`、`identity/` | sops で暗号化した secret、GitHub account と Git の身元 |

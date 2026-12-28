@@ -162,6 +162,9 @@
             builtins.unsafeDiscardStringContext nixosConfigurations.${host}.config.system.build.toplevel.drvPath
           ) hostNames
         );
+        host-roles = pkgs.callPackage ./workstation/bootstrap/roles-test.nix {
+          inherit nixosConfigurations;
+        };
         sops-policy = self.packages.${system}.sops-check.policyTest;
         bootstrap-age-key = self.packages.${system}.sops-check.keyTest;
         bootstrap =

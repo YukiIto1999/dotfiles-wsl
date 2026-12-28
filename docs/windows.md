@@ -22,7 +22,7 @@ WSL 側にリポジトリを取得した後は、次のように実行できる�
 | 引数 | 働き |
 |---|---|
 | なし | WSL 2 の前提と登録状況、保留中の再起動、`.wslconfig` と任意のアプリの有無を調べる |
-| `-Notes` | Windows にノートを置くための前提と配置も調べる |
+| `-NotesConfig <パス>` | 機体の `notes.json` にある保存先と、担当する処理の前提を調べる |
 | `-DistroName <名前>` | WSL の登録名を指定する（既定は `NixOS`。英数字で始め、以降は英数字と `.` `-` `_` を使える） |
 | `-Image <パス>` | 取得した `nixos.wsl` の SHA-256 を配布元の値と照合する |
 | `-Location <パス>` | 登録名が未使用で、保存先が存在しないか、どの機体も使っていない空のフォルダーであることを確かめる |
@@ -127,28 +127,47 @@ Windows の Chrome 拡張機能から WSL の `omp` を起動するために、�
 
 ## Windows のノート
 
-ノートを置く機体では、Obsidian の保管庫（`D:\Notes`）を Google ドライブ経由でスマホと同期し、毎晩 `E:\NotesBackups\restic-notes` へバックアップする。本人用の[初回構築](operations.md#新しいpcへの導入)で `dotfiles-bootstrap <機体名> --finish` を実行すると、設定と導入手順を `~/environment/obsidian-scripts` に取得する。ノート本体は含まれない。
+本人用の[初回構築](operations.md#新しいpcへの導入)で `dotfiles-bootstrap <機体名> --finish` を実行すると、`~/environment/obsidian-scripts` に設定と導入手順を取得する。ノート本体は含まれない。**保管庫を復元してから、自動実行を有効にする。**
 
-`dotfiles.workstation.wsl.notes = true` を指定した機体では、`dotfiles-doctor` がリポジトリの配置に加えて `windows.ps1 -Notes` で Windows 側も調べる。前提が欠けていれば `FAIL`、同期やバックアップの導入がまだなら `WARN` を示す。復元を終えたら `dotfiles-doctor` で再点検する。
+### この PC の保存先と役割を選ぶ
 
-| 前提 | 導入 |
-|---|---|
-| PowerShell 7 | `winget install --exact --id Microsoft.PowerShell` |
-| Obsidian | `winget install --exact --id Obsidian.Obsidian` |
-| Google ドライブ（`G:`） | `winget install --exact --id Google.GoogleDrive` の後にログインする |
-| 保管庫（`D:\Notes`） | Google ドライブの保管庫から写すか、restic のバックアップから戻す |
-| バックアップ用ディスク（`E:`） | 外付けディスクを `E:` で接続する |
+例は C ドライブだけの PC で、ノートを手元に置いて同期し、バックアップは別の PC に任せる場合。`hosts/hardware/laptop.nix` に次のように保存先を指定する。各フォルダーはドライブ名から始め、同じ場所や親子関係になる場所を指定しない。
 
-前の PC から引き継ぐときは、次を守る。
-
-- restic のパスワードは Windows の DPAPI で暗号化してあり、前の PC のファイルを写しても使えない。`obsidian-scripts` の手順で作り直し、値は SOPS の `notes/restic_password` と同じにする（[ノートのバックアップ](secrets.md#ノートのバックアップ)）。パスワードをコマンドの引数やログに書かない。
-- バックアップから戻すときは、WSL から `--no-lock snapshots` で内容を確かめてから復元する。
-
-`obsidian-scripts` の `install.ps1` は道具を取得して `D:\NotesTools` に配置し、タスクとデスクトップのショートカットを登録する。同期は双方向なので、保管庫を戻して内容を確かめた後で有効にする。まず `-WhatIf` で変更内容を確かめる。
-
-```powershell
-$repo = '\\wsl.localhost\NixOS\home\nixos\environment\obsidian-scripts'
-pwsh -NoProfile -ExecutionPolicy Bypass -File "$repo\install.ps1" -WhatIf
+```nix
+{
+  dotfiles.workstation.wsl.notes.paths = {
+    notes = "C:\\My Notes";
+    tools = "C:\\NotesTools";
+    drive = "C:\\クラウド\\Vault";
+  };
+}
 ```
 
-承認を得た後でだけ、同じコマンドから `-WhatIf` を外す。保管庫を上書きしたり消したりする同期（Unison の強制、`robocopy /MIR` など）と、restic の世代の削除（`forget`、`prune`）は、承認を得ずに行わない。
+`hosts/laptop.nix` でどの処理を担当するかを選ぶ。すべて既定は `false`。フォルダーを指定しただけでは同期もバックアップも始まらない。
+
+```nix
+{
+  imports = [ ./personal.nix ./hardware/laptop.nix ];
+  dotfiles.workstation.wsl.notes = {
+    enable = true;
+    sync = true;
+    backup = false;
+  };
+}
+```
+
+- `enable` だけならローカルで使う。PowerShell 7 と Obsidian を入れる（`winget install --exact --id Microsoft.PowerShell`、`winget install --exact --id Obsidian.Obsidian`）。
+- `sync` を選ぶ場合だけ、`paths.drive` に同期先を指定する。Google ドライブを使う場合は `winget install --exact --id Google.GoogleDrive` で入れてログインし、そのフォルダーを開けることを確認する。
+- `backup` を選ぶ場合だけ、`paths.repository` に restic の保存先を指定する。元の[パスワード](secrets.md#ノートのバックアップ)は SOPS からこの PC に配備する。Windows の DPAPI ファイルを別の PC から写さない。
+
+構成を適用すると `/etc/dotfiles/notes.json` に `notes`、`tools`、`drive`、`repository` が入る。担当しない同期先やバックアップ先は `null` になる。`dotfiles-doctor` の `windows.ps1 -NotesConfig` と `bash notes` が同じ設定を使う。復元前は、保管庫がないために `--finish` の点検が `FAIL` になることがある。保存先を確認してから次に進む。
+
+### 復元と自動実行
+
+1. 既存の自動実行があればタスク スケジューラで無効にし、Obsidian を閉じ、スマホの同期を一時停止する。構成を変えても登録済みの Windows タスクは止まらない。
+2. WSL で `cd ~/environment/obsidian-scripts` を実行し、同リポジトリの README に従う。復元元は `drive`（同期先）、`restic`（バックアップ）、`existing`（手元に復元済み）のいずれか。ローカルだけなら先に手元に復元する。
+3. 例では `bash notes prepare drive --what-if` で予定を確認し、承認後に `bash notes prepare drive` で復元する。既存のノートを上書きしない。保管庫を開いて最近のノートと復習履歴を確かめる。
+4. 同期かバックアップを担当する場合は、旧機と他の端末に新しい変更がないことを確認する。`bash notes activate --what-if` の予定を確認して承認後に `bash notes activate` を実行する。双方向の同期では削除も伝わる。
+5. `dotfiles-doctor` と `bash notes doctor` で点検する。バックアップを担当する場合は `bash notes doctor --check-backup` で実際に世代が読めることも確認する。
+
+保存先や担当を変える場合も、先に旧タスクを無効にし、復元済みの保管庫で `prepare existing` からやり直す。強制同期、`robocopy /MIR`、restic の `forget` や `prune` を承認なしで行わない。

@@ -16,7 +16,11 @@ let
     "@distroName@" = lib.escapeShellArg cfg.wsl.distroName;
     "@powershell@" = lib.escapeShellArg cfg.wsl.powershellCommand;
     "@windowsCheck@" = toString (pkgs.writeText "windows.ps1" (builtins.readFile ../wsl/windows.ps1));
-    "@notes@" = lib.optionalString cfg.wsl.notes "-Notes";
+    "@notesConfig@" = lib.escapeShellArg (
+      lib.optionalString cfg.wsl.notes.enable (
+        toString config.environment.etc."dotfiles/notes.json".source
+      )
+    );
     "@minimumFreeGiB@" = toString cfg.nix.minimumFreeGiB;
     "@hindsightUrl@" = "http://127.0.0.1:3111";
     "@ompBrokerUrl@" = config.dotfiles.agents.ompBrokerUrl;

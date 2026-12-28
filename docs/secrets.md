@@ -3,6 +3,8 @@
 この手順は `account` と `personal` 用。`public` では SOPS の復号、個人の Git 設定、GitHub アカウント、Hindsight、OMP の個人用初期設定を配備しない。
 
 暗号化済み secret の正本は `secrets/sops/assets/secrets.json`、復号に使う host key は `/var/lib/sops-nix/key.txt` である。
+
+**配備先の限定と復号権限は異なる。** ノートのバックアップ用パスワードとリリース署名鍵を `/run/secrets/` に置くのは、その役割を選んだ機体だけ。暗号文は一つなので、登録された機体の鍵を使える管理者は全体を復号できる。設定を無効にしても鍵の失効や Windows に保存済みのパスワードの削除にはならない。
 secret の取得方法は各 consumer の module が所有し、平文 file を配備するものは `sops.secrets`、要求時に復号するものは native credential command を宣言する。
 
 ## 編集
@@ -28,7 +30,7 @@ Web 検索を切り替える前に、SOPS の編集でトップレベルの `kee
 [`toolchain/module.nix`](../toolchain/module.nix) が key file を主 user 所有の mode `0400` で `/run/secrets/contextdev/api_key` へ配備し、command の curl がその file を直接読む。
 未登録の host は rebuild でき、command は未登録を示して終了する。
 `tcs-ocr-release/nix-signing-key` は tcs-ocr-beta の release が nix store の path に署名する秘密鍵（`nix key generate-secret` の形式）である。
-[`toolchain/module.nix`](../toolchain/module.nix) が主 user 所有の mode `0400` で `/run/secrets/tcs-ocr-release/nix-signing-key` へ配備し、tcs-ocr-beta の `deploy/provenance/release.sh` がこの path を読む。
+`dotfiles.toolchain.tcsOcrReleaseSigning = true` の機体だけに主ユーザー所有のモード `0400` で `/run/secrets/tcs-ocr-release/nix-signing-key` へ配備し、tcs-ocr-beta の `deploy/provenance/release.sh` がこのファイルを読む。
 対になる公開鍵は tcs-ocr-beta の `deploy/provenance/nix-signing-key.pub` に固定してある。鍵を替えるときは新しい名前（`tcs-ocr-release-2` など）で作り、公開鍵の file を同じ commit で替える。
 
 GitHub の MCP server は、OMP が起動するたびに [`agents/mcp/module.nix`](../agents/mcp/module.nix) の wrapper が account の token file を読む。token を変えた後は、OMP が server を止めてから（5分の idle か `/mcp reload`）新しい値で起動し直す。
@@ -67,12 +69,14 @@ retain入力は設定した外部LLMへ送られる。明示的な保存と記�
 
 ## ノートのバックアップ
 
-Windows のノート（`D:\Notes`）を `E:\NotesBackups\restic-notes` へ保存する restic のパスワードは、Windows 側では DPAPI で暗号化した file だけにあり、その Windows ユーザーでしか復号できない。Windows を入れ直したときにもバックアップを開けるよう、同じ値を `notes/restic_password` に置く。
-[`workstation/storage/module.nix`](../workstation/storage/module.nix) が主 user 所有の `/run/secrets/notes/restic_password` へ配備する。WSL から確認と復元を行うときは、lock を書かない読み取りから始める。
+Windows のノートを保存する restic のパスワードは、Windows 側では DPAPI で暗号化してあり、その Windows ユーザーでしか復号できない。Windows を入れ直したときにもバックアップを開けるよう、同じ値を `notes/restic_password` に置く。
+`dotfiles.workstation.wsl.notes.backup = true` の機体でだけ、主ユーザー所有の `/run/secrets/notes/restic_password` に配備する。WSL からバックアップ先を読める場合は、ロックを書かずに世代を調べられる。
 
 ```bash
-nix shell nixpkgs#restic -c restic -r /mnt/e/NotesBackups/restic-notes \
-  --password-file /run/secrets/notes/restic_password --no-lock snapshots
+repo=$(jq -er '.repository // empty' /etc/dotfiles/notes.json) &&
+  path=$(wslpath -u "$repo") &&
+  nix shell nixpkgs#restic -c restic -r "$path" \
+    --password-file /run/secrets/notes/restic_password --no-lock snapshots
 ```
 
 Windows 側でパスワードを変えたときは、同じ値をこの key へ入れ直す。

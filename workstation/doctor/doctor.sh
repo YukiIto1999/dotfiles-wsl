@@ -182,8 +182,17 @@ fi
 if [ -n "${WSL_DISTRO_NAME:-}" ] && [ "$WSL_DISTRO_NAME" != "$distro" ]; then
   fail "WSL distribution is $WSL_DISTRO_NAME, expected $distro" "check dotfiles.workstation.wsl.distroName in hosts/$host.nix"
 fi
+notes_config=@notesConfig@
+windows_args=(-DistroName "$distro")
+if [ -n "$notes_config" ]; then
+  if notes_path=$(/bin/wslpath -w "$notes_config"); then
+    windows_args+=(-NotesConfig "$notes_path")
+  else
+    fail "cannot convert notes configuration path" "check WSL interop and /etc/dotfiles/notes.json"
+  fi
+fi
 if windows_check=$(/bin/wslpath -w @windowsCheck@) &&
-   timeout 30 "$powershell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$windows_check" -DistroName "$distro" @notes@; then
+   timeout 30 "$powershell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$windows_check" "${windows_args[@]}"; then
   pass "Windows interop and prerequisites"
 else
   fail "Windows prerequisites or WSL interop" "see docs/windows.md; run windows.ps1 from Windows to isolate interop failures"

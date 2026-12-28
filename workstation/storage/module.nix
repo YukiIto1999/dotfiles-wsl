@@ -7,8 +7,6 @@
 
 let
   cfg = config.dotfiles.workstation.storage;
-  notesResticKey = "notes/restic_password";
-  notesResticEnrolled = builtins.elem notesResticKey config.dotfiles.secrets.paths;
 in
 {
   options.dotfiles.workstation.storage = {
@@ -50,10 +48,4 @@ in
     q /tmp 1777 root root bcmBM:10d
     q /var/tmp 1777 root root bcmBM:30d
   '';
-
-  # Windows のノートの restic リポジトリ（E:\NotesBackups\restic-notes）の鍵。Windows 側の DPAPI 保存は
-  # その Windows ユーザーでしか復号できないため、復元と確認は WSL からこの file で行う
-  config.sops.secrets.${notesResticKey} = lib.mkIf notesResticEnrolled {
-    owner = config.dotfiles.workstation.username;
-  };
 }

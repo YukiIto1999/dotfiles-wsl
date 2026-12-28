@@ -24,16 +24,29 @@ cd ~/environment/dotfiles-wsl
 
 以降の例は `personal`。公開構成なら `public` に置き換える。すでに手元にこのリポジトリがあれば、そのルートで `nix run .#bootstrap -- personal` としてもよい。取得先は `~/environment/` の `dotfiles-wsl` と `architecture-standard`。どちらも既存のチェックアウトは更新しない。手元の版が古ければ、ローカルの作業と取得元を確認してから自分で更新する。
 
-機体名、WSL の登録名や資源を変えるなら、`hosts/<機体名>.nix` に差分だけを置く。例えば、次の宣言は本人用の構成に別の登録名を指定する。公開構成なら `./public.nix` を使う。
+#### 機体の役割を選ぶ
+
+共通の `personal` のまま使うなら次の手順へ進む。機体名、WSL の登録名、資源や担当する処理を変えるなら、`hosts/<機体名>.nix` に差分を置く。例えば次は本人用で、別の WSL 登録名を使い、記憶の収穫だけを有効にする構成。公開構成なら `./public.nix` を使い、本人の認証を要する処理は指定しない。
 
 ```nix
 {
   imports = [ ./personal.nix ];
   dotfiles.workstation.wsl.distroName = "NixOS-Laptop";
+  dotfiles.knowledge.harvest.enable = true;
 }
 ```
 
-新しいファイルを信頼できる環境で検査してコミットし、新しい PC のチェックアウトに反映する。`nix run .#bootstrap -- <機体名>` からはその名前を使う。複数台で同じ日誌を書いたり、同期先へ同時に送ったりしないように、定時処理は担当する機体だけで有効にする。
+資源やドライブの指定が必要なら `hosts/hardware/<機体名>.nix` に置き、`imports` に `./hardware/<機体名>.nix` を加える。既存の `nixos.nix` をそのまま取り込むと、容量の指定だけでなく日誌の送信なども引き継いでしまう。
+
+| 担当 | `hosts/<機体名>.nix` で選ぶもの |
+|---|---|
+| 日誌の作成・送信 | `dotfiles.knowledge.journal.enable = true;`。日誌のファイル名には既定で機体名を使う |
+| 記憶の収穫 | `dotfiles.knowledge.harvest.enable = true;`。日誌とは別に選ぶ |
+| 依存の取り下げの定時検査 | `imports` に `./roles/contract-generator.nix` を加える |
+| ノートの利用、同期、バックアップ | `dotfiles.workstation.wsl.notes` の [3 項目と保存先](windows.md#windows-のノート)を指定する |
+| リリースへの署名 | `dotfiles.toolchain.tcsOcrReleaseSigning = true;`。署名を担当する機体に限る |
+
+新しいファイルを信頼できる環境で検査してコミットし、新しい PC のチェックアウトに反映する。`nix run .#bootstrap -- <機体名>` からはその名前を使う。役割を移す場合は、まず送信や同期を無効にした状態で[データを復旧](recovery.md)する。旧機の定時処理を止めたことを確認してから、新しい機体の処理を有効にする。
 
 ### 2. 鍵を登録して最初の世代を作る
 

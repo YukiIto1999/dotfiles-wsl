@@ -128,9 +128,33 @@ tree_only || fail "tree-only accept failed"
 tree_only || fail "tree-only reuse failed"
 [[ $(count) -eq 9 ]] || fail "identical tree-only input not reused"
 
-# 親が強制終了しても子が使う書き込み不可の生成物は残し、子が終わったら再利用の経路でも回収する。
 mkfifo "$root/ready" "$root/release"
 exec 7<>"$root/ready" 6<>"$root/release"
+# 先発の合格が、後発の --rerun が取り消した記録を復活させないこと。
+cat >"$root/overlap.sh" <<'SCRIPT'
+set -eu
+if [[ -n "${HOLD_PASS:-}" ]]; then
+  echo ready >"$1/ready"
+  read -rt 60 _ <"$1/release"
+fi
+exit "${ACCEPT_STATUS:-0}"
+SCRIPT
+overlap() {
+  (cd "$repo" && "$HEAVY_RUN" accept --memory 1 --reuse tree "$@" -- bash "$root/overlap.sh" "$root")
+}
+HOLD_PASS=1 overlap &
+earlier=$!
+IFS= read -rt 60 _ <&7 || fail "earlier accept did not start"
+status=0
+ACCEPT_STATUS=4 overlap --rerun || status=$?
+echo 'done' >&6
+wait "$earlier" || fail "earlier accept lost its result"
+[[ $status == 4 ]] || fail "concurrent rerun hid a failure"
+status=0
+ACCEPT_STATUS=5 overlap || status=$?
+[[ $status == 5 ]] || fail "earlier accept restored a revoked pass"
+
+# 親が強制終了しても子が使う書き込み不可の生成物は残し、子が終わったら再利用の経路でも回収する。
 cat >"$root/build.sh" <<'SCRIPT'
 set -eu
 mkdir -p build/locked

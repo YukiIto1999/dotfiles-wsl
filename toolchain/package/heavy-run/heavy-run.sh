@@ -161,11 +161,21 @@ if $reuse; then
   bases=$(inputs) || exit 2
   system=$(readlink -f /run/current-system 2>/dev/null || true)
   key=$(printf '%s\0' "$top" "$tree" "$prefix" "$system" "$memory" "$bases" "$@" | sha256sum | cut -d' ' -f1)
-  record="$cache/$key"
-  if $rerun; then
-    rm -rf -- "$record"
-  elif [[ -f "$record/meta" ]] && finished=$(sed -n 's/^finished=//p' "$record/meta"); then
-    echo "heavy-run: 再利用。同じ入力（tree ${tree:0:12}）の受入は $finished に合格した。出力は $record/log。流し直すなら --rerun" >&2
+  # 鍵のディレクトリの実体を世代とする。旧世代は取り消した走行の一時物として回収する。
+  generation="$cache/$key"
+  if $rerun && { exec 8<"$generation"; } 2>/dev/null; then
+    # 並走する --rerun が先に旧世代を移し、同名の次の世代まで作っている場合もある。
+    if ! mv -T "$generation" "$scratch/revoked" 2>/dev/null && [[ /proc/self/fd/8 -ef "$generation" ]]; then
+      echo "heavy-run: 前回の合格を取り消せない: $generation" >&2
+      exit 1
+    fi
+  fi
+  mkdir -p "$generation"
+  if ! { exec 8<"$generation"; } 2>/dev/null; then
+    # 作成から open までに別の走行が取り消した。受入だけを行う。
+    reuse=false
+  elif ! $rerun && [[ -f /proc/self/fd/8/pass/meta ]] && finished=$(sed -n 's/^finished=//p' /proc/self/fd/8/pass/meta); then
+    echo "heavy-run: 再利用。同じ入力（tree ${tree:0:12}）の受入は $finished に合格した。出力は $generation/pass/log。流し直すなら --rerun" >&2
     exit 0
   fi
 fi
@@ -197,7 +207,7 @@ if ! $reuse || ! actual=$(inputs) || [[ "$actual" != "$bases" ]]; then
 fi
 started=$(date +%s)
 set +e
-"${run[@]}" 2>&1 | tee "$scratch/log"
+"${run[@]}" 8<&- 2>&1 | tee "$scratch/log"
 statuses=("${PIPESTATUS[@]}")
 set -e
 [[ "${statuses[0]}" -eq 0 ]] || exit "${statuses[0]}"
@@ -210,6 +220,7 @@ mv "$scratch/log" "$scratch/record/log"
   printf '%s\n' "$bases"
   printf 'finished=%s\nseconds=%s\n' "$(date -Iseconds)" "$(($(date +%s) - started))"
 } >"$scratch/record/meta"
-if mv -T "$scratch/record" "$record" 2>/dev/null; then
-  echo "heavy-run: 合格を記録した。同じ入力の受入は再利用する（$record）" >&2
+# 名前を引き直さず、開始時に開いた実体にだけ公開する。並走する --rerun 後の世代には書き込めない。
+if mv -T "$scratch/record" /proc/self/fd/8/pass 2>/dev/null && [[ /proc/self/fd/8 -ef "$generation" ]]; then
+  echo "heavy-run: 合格を記録した。同じ入力の受入は再利用する（$generation/pass）" >&2
 fi

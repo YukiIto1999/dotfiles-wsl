@@ -87,15 +87,39 @@ wsl.exe --distribution NixOS --user nixos
 1. checkout で変更し、`nix flake check --keep-going` を通して commit する。
 2. `dotfiles-rebuild` を実行する。既定では commit 済みの HEAD を build して切り替える。共有 checkout に他 session の未 commit の変更があっても入らない。未 commit の変更を試すときは `--worktree` を付ける。
 3. 表示された closure の差分と、WSLの再起動が必要かの案内を確かめる。`/etc/wsl.conf` が変わったときだけ、作業中の session が無い時に `wsl.exe --shutdown` する。
-4. service、timer、slice の宣言を消す変更では、switch がそれらを止める。slice を止めると、その中で動いている command（他 session の build や検証）も止まる。消す前に `systemctl --user status <slice>` で中の処理が無いことを確かめ、残っていれば宣言を一度残して、中が空になってから消す（2026-11 の切替で、他 session の走行が2つ止まった）。
+4. service、timer、slice の宣言を消す変更では、switch がそれらを止める。slice を止めると、その中で動いている command（他 session の build や検証）も止まる。slice を消す、または名前を変えるときは、[slice の廃止と復旧](#slice-の廃止と復旧)の手順で二段階に分ける。
 
 | 目的 | command |
 |---|---|
 | build だけして差分を見る | `dotfiles-rebuild build` |
 | 次回のWSL起動で切り替える | `dotfiles-rebuild boot` |
-| 直前の世代へ戻す | `dotfiles-rebuild rollback` |
+| 直前の世代へ戻す（[戻す前の確認](#slice-の廃止と復旧)） | `dotfiles-rebuild rollback` |
 
 方針（`agents/AGENTS.md`、`agents/RULES.md`）と local skill（`agents/skills/`）の本文は、編集すれば次の読込から効く。checkout への link なので、`dotfiles-rebuild rollback` では戻らない。本文は、その変更の commit を `git revert` して戻す。skill を追加・削除したときと、Nix の宣言を変えたときだけ rebuild する。
+
+### slice の廃止と復旧
+
+中が空だと確かめてから宣言を消しても、確認から停止までの間に入った処理は止まる。切替は終了ステータス 0 で終わるので、処理を失ったことは切替の結果からは分からない。
+
+廃止は次の順に進める。
+
+1. 新しい slice の宣言を足す commit と、起動先を新しい slice へ移す commit を分けて作り、古い宣言は残したまま `dotfiles-rebuild` する。古い slice で動いている処理はそのまま続く。
+2. 古い宣言を消す commit は、WSL を再起動する直前まで HEAD に入れない。HEAD に入れた後は、`boot` を選んでいても、別の変更のための `dotfiles-rebuild` が古い slice を止める。
+3. 利用者が再起動を決め、すべての session の作業が終わったら、消す commit を入れて `dotfiles-rebuild boot` を実行し、続けて `wsl.exe --shutdown` する。再起動までの間は `switch` と `test` を実行しない。再起動を延期するときは、消す commit を `git revert` して `dotfiles-rebuild boot` をやり直す。
+4. 起動後に `systemctl --user show <新しい slice> -p MemoryMax` などで上限を確かめ、起動先から処理を一つ動かして、`systemctl --user status <新しい slice>` にその処理が入ることを見る。system の slice なら `--user` を外す。
+
+廃止した名前を `--slice` に渡しても、systemd は上限の無い slice を作って起動を成功させる。起動先を書き残した箇所がないか、手順 2 の前に宣言と script を検索する。
+
+`rollback` も同じ条件で処理を止める。前の世代に無い slice は、使用中でも止まる。戻す前に、消える unit を次の command で調べる。`dry-activate` は user の unit を表示しないので、この確認には使えない。
+
+```sh
+next=/nix/var/nix/profiles/system-<世代>-link   # 戻す先。build した世代なら dotfiles-rebuild build が最後に出す path
+for scope in system user; do
+  comm -23 <(ls /run/current-system/etc/systemd/$scope) <(ls "$next/etc/systemd/$scope")
+done
+```
+
+slice が出たら `rollback` を使わず、起動先を移した commit だけを `git revert` して `dotfiles-rebuild` する。新旧両方の宣言が残るので、どちらの slice の処理も続き、新しい処理は元の slice に入る。古い宣言を消した後なら、消した commit も先に `git revert` する。起動不能などで世代ごと戻すしかないときは、出た slice の処理が失われることを利用者に伝えてから戻す。
 
 ## 更新
 

@@ -205,6 +205,9 @@ in
         ".omp/agent/lsp.json".source = lspConfig;
         ".omp/agent/WATCHDOG.yml".source = ./watchdog.yml;
       };
-      home.activation.ompFiles = lib.hm.dag.entryAfter [ "writeBoundary" ] (lib.getExe installOmpFiles);
+      # 初期設定には本人のモデルの割り当てと、SOPS で鍵を読むコマンドがある。
+      home.activation.ompFiles = lib.mkIf ws.withSecrets (
+        lib.hm.dag.entryAfter [ "writeBoundary" ] (lib.getExe installOmpFiles)
+      );
     };
 }

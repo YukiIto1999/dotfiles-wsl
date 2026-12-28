@@ -17,6 +17,10 @@ let
         type = lib.types.str;
         description = "unit の説明に出す、照合する内容。";
       };
+      repository = lib.mkOption {
+        type = lib.types.strMatching "https://[^[:space:]]+";
+        description = "初回構築で directory に取得するリポジトリの公開可能な URL。";
+      };
       directory = lib.mkOption {
         type = lib.types.str;
         description = "command を実行する project の checkout。";

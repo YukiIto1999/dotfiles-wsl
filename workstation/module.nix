@@ -23,6 +23,23 @@ in
   ];
 
   options.dotfiles.workstation = {
+    profile = lib.mkOption {
+      type = lib.types.enum [
+        "public"
+        "account"
+        "personal"
+      ];
+      default = "public";
+      description = "public は公開構成、account は本人の鍵とアカウント、personal はさらに日誌とノートのリポジトリを使う。";
+    };
+
+    withSecrets = lib.mkOption {
+      type = lib.types.bool;
+      readOnly = true;
+      internal = true;
+      default = cfg.profile != "public";
+    };
+
     username = lib.mkOption {
       type = lib.types.str;
       default = "nixos";
@@ -57,5 +74,22 @@ in
   };
 
   config.dotfiles.workstation.homeDir = "/home/${cfg.username}";
+  config.assertions = [
+    {
+      assertion =
+        cfg.withSecrets
+        || (
+          config.dotfiles.toolchain.git.scopedIdentities == { }
+          && config.dotfiles.toolchain.projectChecks == { }
+          && !config.dotfiles.knowledge.harvest.enable
+          && !config.dotfiles.knowledge.journal.enable
+        );
+      message = "Git の身元とプロジェクト・記憶の定時処理には account または personal が必要です。";
+    }
+    {
+      assertion = cfg.profile == "personal" || !cfg.wsl.notes;
+      message = "Windows のノート連携には personal が必要です。";
+    }
+  ];
   config.system.stateVersion = "25.11";
 }

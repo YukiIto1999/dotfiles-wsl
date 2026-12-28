@@ -1,6 +1,6 @@
 # Secrets
 
-**読み手:** 目的の作業をやり遂げたい運用者。作業中に読む。
+この手順は `account` と `personal` 用。`public` では SOPS の復号、個人の Git 設定、GitHub アカウント、Hindsight、OMP の個人用初期設定を配備しない。
 
 暗号化済み secret の正本は `secrets/sops/assets/secrets.json`、復号に使う host key は `/var/lib/sops-nix/key.txt` である。
 secret の取得方法は各 consumer の module が所有し、平文 file を配備するものは `sops.secrets`、要求時に復号するものは native credential command を宣言する。
@@ -35,7 +35,7 @@ GitHub の MCP server は、OMP が起動するたびに [`agents/mcp/module.nix
 
 ## Identity
 
-default Git identity は常に宣言し、生成された Git 設定から読み込む。`dotfiles.toolchain.git.scopedIdentities` の各名前（host ごとに宣言。例 `work`、`arg`）は、SOPS の `identity/<名前>/name` と `identity/<名前>/email` を `~/.config/git/<名前>-identity.conf` へ配備し、列挙した gitdir の Git directory にだけ切り替わる。
+既定の Git の身元を SOPS から配備し、生成した Git 設定から読み込む。`dotfiles.toolchain.git.scopedIdentities` の各名前（機体ごとに宣言。例 `work`、`arg`）は、SOPS の `identity/<名前>/name` と `identity/<名前>/email` を `~/.config/git/<名前>-identity.conf` へ配備し、列挙した Git ディレクトリにだけ適用する。
 
 identity の値は `identity/module.nix` の SOPS template を介して配備する。同 module は `secrets/sops/impl/user-secret-file.nix` を明示的に import し、user 所有と mode `0600` を一つの helper から設定する。生成後の Git 設定を直接編集せず、暗号化済み secret を編集して rebuild する。
 

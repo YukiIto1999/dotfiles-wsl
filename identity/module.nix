@@ -44,7 +44,7 @@ let
       && builtins.elem "accounts/${account}/token" accountPaths
     )
   ) storeAccounts;
-  inherit (config.dotfiles.workstation) homeDir username;
+  inherit (config.dotfiles.workstation) homeDir username withSecrets;
   inherit (config.sops) placeholder;
   mkUserSecretFile = import ../secrets/sops/impl/user-secret-file.nix { inherit username; };
   gitIdentityContract = config.dotfiles.toolchain.git.identity;
@@ -110,7 +110,7 @@ in
         }
       ]) cfg.accounts
     )
-    // {
+    // lib.optionalAttrs withSecrets {
       "identity/default/name" = { };
       "identity/default/email" = { };
     }
@@ -125,7 +125,7 @@ in
         builtins.readFile ghHostsTemplate
       );
     }
-    // {
+    // lib.optionalAttrs withSecrets {
       "git-identity" =
         mkUserSecretFile "${homeDir}/${gitIdentityContract.destinations.default}"
           (gitIdentity {
@@ -143,7 +143,7 @@ in
       )
     ) config.dotfiles.toolchain.git.scopedIdentities;
 
-  config.assertions = [
+  config.assertions = lib.optionals withSecrets [
     {
       assertion = storeAccounts != [ ];
       message = "the encrypted store must declare at least one entry under accounts/";

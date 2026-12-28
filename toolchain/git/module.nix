@@ -105,7 +105,7 @@ in
           # OMP の commit helper は `~` を展開せず hook を飛ばしたため、絶対 path で書く（2026-12-02 の実測）
           core.hooksPath = "${dotfiles.workstation.homeDir}/.config/git/hooks";
           merge.conflictstyle = "diff3";
-          include.path = "${dotfiles.workstation.homeDir}/${dotfiles.toolchain.git.identity.destinations.default}";
+          include.path = lib.mkIf dotfiles.workstation.withSecrets "${dotfiles.workstation.homeDir}/${dotfiles.toolchain.git.identity.destinations.default}";
           # git は URL に一致した section の helper を file の順に積み、空の値でそれまでを捨てる。
           # subsection は名前順に並ぶので、owner の section は host 全体の gh の section より後に来る
           credential = ownerCredentials;

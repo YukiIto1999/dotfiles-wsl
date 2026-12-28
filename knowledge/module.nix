@@ -162,7 +162,7 @@ in
     harvest.enable = lib.mkEnableOption "OMPの利用者発言からの記憶の収穫";
   };
 
-  config = {
+  config = lib.mkIf ws.withSecrets {
     dotfiles.knowledge.memory = memory;
 
     dotfiles.agents.mcpServers.memory = {

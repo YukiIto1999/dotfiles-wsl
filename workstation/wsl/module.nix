@@ -93,6 +93,7 @@ let
 in
 {
   options.dotfiles.workstation.wsl = {
+    notes = lib.mkEnableOption "この機体での Windows のノート同期とバックアップの点検";
     distroName = lib.mkOption {
       type = lib.types.str;
       default = "NixOS";

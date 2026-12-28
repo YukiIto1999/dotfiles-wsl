@@ -38,9 +38,9 @@ let
   # 利用者と OMP が書き換える config.yml より優先する OMP の設定。全 session と subagent に効かせる値だけを置き、
   # 名前は宣言した server と skill に build 時に照らす
   ompManagedPath = "${ws.homeDir}/.omp/agent/managed.yml";
-  primaryGithub = "github-${cfg.identity.github.primary}";
-  researchServers = [
-    primaryGithub
+  primaryGithub = lib.optional ws.withSecrets "github-${cfg.identity.github.primary}";
+  memoryServer = lib.optional ws.withSecrets "memory";
+  researchServers = primaryGithub ++ [
     "context7"
     "deepwiki"
     "microsoft-learn"
@@ -217,18 +217,11 @@ let
     # subagent の最初の文脈には、許した MCP server の道具の定義がすべて載る。役割で使う server に絞る
     # （2026-12 の呼出しは github の二つ目と三つ目と memlab が 0 回で、その定義だけで約 4.9k token）
     task.agentMcp = {
-      task = researchServers ++ [
-        "chrome-devtools"
-        "memory"
-        "binlog"
-      ];
+      task = researchServers ++ [ "chrome-devtools" ] ++ memoryServer ++ [ "binlog" ];
       implementer = researchServers ++ [ "binlog" ];
       reviewer = researchServers;
-      scout = researchServers ++ [
-        "chrome-devtools"
-        "memory"
-      ];
-      sonic = [ primaryGithub ];
+      scout = researchServers ++ [ "chrome-devtools" ] ++ memoryServer;
+      sonic = primaryGithub;
     };
     # 2026-11-16〜12-15 に一度も読まれなかった skill は一覧から外す。/skill:<name> と skill://<name> では使える
     skills.manualSkills = [

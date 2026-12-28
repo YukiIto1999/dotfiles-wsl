@@ -103,12 +103,19 @@ fi
 idle_days=3
 now=$(date +%s)
 idle=()
+without_broker=()
 idle_mib=0
 for pid in $(pgrep -x omp 2>/dev/null); do
   tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q -e __omp_worker -e browser-relay && continue
   file=$(find "/proc/$pid/fd" -maxdepth 1 -lname "$HOME/.omp/agent/sessions/*" -printf '%l\n' 2>/dev/null |
     grep -E "^$HOME/\.omp/agent/sessions/[^/]+/[^/]+\.jsonl$" | head -n 1)
   [ -n "$file" ] || continue
+  # 起動時の接続先。別プロファイルと明示的に接続先を指定した session は対象外。環境の値は表示しない。
+  if grep -zFxq "HOME=$HOME" "/proc/$pid/environ" 2>/dev/null &&
+     ! grep -zEq '^(OMP_AUTH_BROKER_URL=|(PI_CODING_AGENT_DIR|PI_CONFIG_DIR|OMP_PROFILE|PI_PROFILE)=.)' "/proc/$pid/environ" 2>/dev/null &&
+     ! grep -zEq '^--profile(=|$)' "/proc/$pid/cmdline" 2>/dev/null; then
+    without_broker+=("$pid")
+  fi
   age=$(((now - $(stat -c %Y "$file")) / 86400))
   [ "$age" -ge "$idle_days" ] || continue
   rss=$(awk '/^VmRSS/ { print int($2 / 1024) }' "/proc/$pid/status" 2>/dev/null)
@@ -140,9 +147,13 @@ fi
 
 # 9. The auth broker refreshes the OMP logins. Sessions started while it is down fall back to agent.db.
 if curl -fsS -m 5 "$omp_broker_url/v1/healthz" >/dev/null 2>&1; then
-  pass "OMP auth broker answers at $omp_broker_url"
+  pass "OMP auth broker health endpoint answers at $omp_broker_url (not a login check)"
 else
-  fail "OMP auth broker does not answer at $omp_broker_url" "journalctl --user -u omp-auth-broker -n 50; systemctl --user restart omp-auth-broker"
+  fail "OMP auth broker does not answer at $omp_broker_url" "check journalctl --user -u omp-auth-broker -n 50; if stopped, systemctl --user start omp-auth-broker"
+fi
+if [ "${#without_broker[@]}" -gt 0 ]; then
+  warn "OMP session(s) started without a broker URL: ${without_broker[*]}" \
+    "if authentication fails, check the session log and reopen the affected session with omp -r <session file> when idle (docs/operations.md)"
 fi
 
 # 10. Scheduled jobs (agent jobs, updates, project checks): a failed last run is a failure until the next success.

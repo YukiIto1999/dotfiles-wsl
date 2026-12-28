@@ -170,5 +170,15 @@ sparse VHD（`wsl.exe --manage <distro> --set-sparse true`）は使わない。W
 - **WSL で名前解決が遅い・失敗する**: `resolvectl status` で今使っている上流（Current DNS Server）を見る。公開 resolver に切り替わっていれば、DNS tunneling が応答していなかったことを示す。`resolvectl statistics` でキャッシュの当たり、`resolvectl query <名前>` で応答の出所（cache か network か）と所要時間を確かめる。tunneling が戻っていれば `sudo systemctl restart systemd-resolved` で先頭の上流から使い直させる。
 - **記憶が返らない・保存できない**: `curl http://127.0.0.1:3111/health` と `systemctl status docker-hindsight.service`。保存は Hindsight 自身の LLM 抽出を通るため、その provider の利用枠が尽きると `retain_failed` になる。
 - **project の定時の照合が失敗する**: `journalctl --user -u dotfiles-check-<名前> -n 50`。`dotfiles.toolchain.projectChecks` が、commit の受入では判定しない外の状態（contract-generator では生成物が固定した依存の registry での取り下げ）を project の checkout で毎日照合する。終了 status 75 は registry が答えなかったことを示し、1 時間おきにやり直して、12 時間に 4 回の起動を超えたら失敗のまま次の定時の起動を待つ。それ以外の失敗は照合の内容の失敗で、直し方は project の CONTRIBUTING.md が持つ。直したら `systemctl --user start dotfiles-check-<名前>.service` で照合し直す。
-- **OMP の認証が失敗する・切れる**: doctor の auth broker の項目と `journalctl --user -u omp-auth-broker -n 50` を見る。broker が止まっていれば `systemctl --user restart omp-auth-broker` で起動し直す。止まっている間に始めた session は `agent.db` を直接使い、先に始めていた session は broker が戻れば続く。`/login` は broker を通して `agent.db` に保存され、ほかの session にも届く。broker を使わずに起動するときは `OMP_AUTH_BROKER_URL= omp` とする。broker をやめるときは `agents/module.nix` の宣言を外して `dotfiles-rebuild` し、broker につないでいた session を開き直す。どちらも login し直す必要は無い。
+- **OMP で `No API key` が出た**: [認証の経路と失敗箇所](#認証の経路と失敗箇所)を調べる。ブローカーの応答だけではログインの成否は分からない。
 - **日誌・収穫が失敗する**: `journalctl --user -u dotfiles-agent-journal -n 50`。model の認証（401）か利用枠（429）かを区別する。401 は、OMP の認証 DB（`~/.omp/agent/agent.db`）に残った古い key が先に選ばれて起きることがある（2026-11 に OpenCode Go で発生）。古い資格情報を OMP の認証設定から外す。日誌の `attempt 1 of 3` の行は、model の応答が読めず（空、JSON でない、途中で切れた）、同じ入力を渡し直したことを示す。3 回とも読めなければその日は `no readable model output` で失敗し、次の起動が過去 7 日の未公開の日をやり直す。
+
+### 認証の経路と失敗箇所
+
+`dotfiles-doctor` は、ブローカーの応答と、起動時に接続先を受け取らなかった既定のセッションの PID を別々に示す。後者はブローカーの導入前や停止中に起動した可能性がある。別のプロファイルや明示した接続先には既定の認証情報を渡さない。
+
+対象の `~/.omp/logs/omp.日付.PID.log` で同じセッションのエラー直前を調べる。ブローカー側は `journalctl --user -u omp-auth-broker --since '開始時刻' --until '終了時刻'` で時刻を合わせる。ログや環境変数を丸ごと転記せず、時刻、経路、処理の種類、失敗の種類だけを残す。
+
+- `OAuth token refresh failed` と `database is locked` が続く場合は更新の競合。ブローカーが停止中なら `systemctl --user start omp-auth-broker` で起動する。直接接続のままなら作業が止まったところで該当するセッションだけを `omp -r <session file>` で開き直す。送信途中の操作は反映先を確かめてから続ける。
+- 接続エラーなら通信の回復後に続ける。利用量の取得時の 429 や利用記録の保存失敗は、認証情報の失効を示さない。更新元が失効を返した場合に、そのプロファイルで `/login` する。
+- ブローカーを経由せずに起動するには `OMP_AUTH_BROKER_URL= omp` を使う。廃止するときは、接続中の仕事を終えてから `agents/module.nix` の宣言を外して `dotfiles-rebuild` する。どちらも同じ `agent.db` を使うため切り替えだけでは再ログインは要らない。

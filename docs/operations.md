@@ -168,7 +168,8 @@ sparse VHD（`wsl.exe --manage <distro> --set-sparse true`）は使わない。W
 まず `dotfiles-doctor` を実行する。各項目は対処の操作を示す。
 
 - **新しい WSL 端末が開かない・固まる**: `dotfiles-doctor` の `vmbus_alloc_ring` と `stuck Relay` を見る。連続した空きメモリが足りず、新しい接続を待ち続けている場合がある。`unchanged` は会話記録が 3 日以上更新されていないという意味で、作業が止まったとは限らない。持ち主が実行中の処理、子、承認待ち、送信先への反映を確認するまで閉じない。WSL の再起動はすべての仕事が終わってからにする。Windows Update の停止は WSL 側からは操作しない。
-- **memory が逼迫する**: `systemd-cgtop -m` で大きい cgroup を探す。agent の session は `agents.slice` の scope にあり、上限を超えるとその中で OOM が起き、systemd-oomd が pressure の高い cgroup を止める。session の scope が大きければ、重い子処理を抱えている。重い走行は自分の scope に置く（[tools](tools.md#重い走行)）。
+- **処理が遅い・メモリが足りない**: `PSI avg60` は直近 60 秒の待ち時間の割合の移動平均。`some` は一部でも、`full` は全ての実行可能な仕事が待たされた時間を示す。メモリか I/O の `full` が 10% 以上なら `WARN` が出る。CPU の `some` は空き時間だけを使う分析でも上がる。待たされた側が原因とは限らない。`systemd-cgtop -m` でメモリ、`systemd-cgtop -i` で読み書きの多い単位を探す。
+- **上限と強制終了を調べる**: WSL の `available` に余裕があっても、`user.slice` の中で `agents.slice` とビルドなどの `user-workload.slice` が同じ枠を使う。メモリとスワップは使用量と上限（`max` はその階層では無制限、`unknown` は取得不能）。`oom_kill` はカーネルによる終了の累計で、WSL は起動時から、各グループは作成時から子を含む。親子を足さず、発生前後で増えたかを見る。`systemd-oomd` による停止は別に `journalctl -b -u systemd-oomd` で確認する。[重い走行](tools.md#重い走行)は個別の scope に置く。
 - **MCP の tool が使えない**: OMP が server を必要時に起動する（`/mcp` で状態を確認、`/mcp reload` で設定を読み直す）。GitHub の token は `/run/secrets` の file から server の起動時に読む。
 - **WSL で名前解決が遅い・失敗する**: `resolvectl status` で今使っている上流（Current DNS Server）を見る。公開 resolver に切り替わっていれば、DNS tunneling が応答していなかったことを示す。`resolvectl statistics` でキャッシュの当たり、`resolvectl query <名前>` で応答の出所（cache か network か）と所要時間を確かめる。tunneling が戻っていれば `sudo systemctl restart systemd-resolved` で先頭の上流から使い直させる。
 - **記憶が返らない・保存できない**: `curl http://127.0.0.1:3111/health` と `systemctl status docker-hindsight.service`。保存は Hindsight 自身の LLM 抽出を通るため、その provider の利用枠が尽きると `retain_failed` になる。

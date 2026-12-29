@@ -183,6 +183,9 @@
               python3 -B ${./workstation/bootstrap}/repositories_test.py
               python3 -B ${./workstation/bootstrap}/bootstrap_test.py ${bootstrap.plans}
             '';
+        doctor = runCheck "doctor" [ pkgs.python3 ] ''
+          python3 -IB -m unittest discover -s ${./workstation/doctor} -p '*_test.py'
+        '';
         git-hooks =
           runCheck "git-hooks"
             [

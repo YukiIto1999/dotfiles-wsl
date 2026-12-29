@@ -54,13 +54,10 @@ else
   pass "$((free_bytes / 1024 ** 3)) GiB free on /"
 fi
 
-# 4. Memory pressure: sustained full stalls mean work is waiting on memory.
-full_avg60=$(awk '/^full/ { for (i = 1; i <= NF; i++) if ($i ~ /^avg60=/) { sub("avg60=", "", $i); print $i } }' /proc/pressure/memory 2>/dev/null)
-if awk -v value="${full_avg60:-0}" 'BEGIN { exit !(value < 10) }'; then
-  pass "memory pressure full avg60 ${full_avg60:-0}%"
-else
-  warn "memory pressure full avg60 ${full_avg60}%" "check the largest consumers: systemd-cgtop -m; agent sessions live in agents.slice"
-fi
+# 4. A full stall can be local to one slice even when the host looks idle.
+slice_cgroup=$(systemctl --user show -P ControlGroup agents.slice 2>/dev/null)
+@python@ -I @pressure@ "$slice_cgroup" @supportSlice@ ||
+  warn "resource pressure unknown" "check /proc/pressure and /sys/fs/cgroup/user.slice"
 
 # 5. WSL connection health. A failed 512 KiB VMBus ring allocation leaves a Relay waiting forever and new
 #    wsl.exe connections hang; the cause is a lack of contiguous free memory in the guest.
@@ -74,7 +71,6 @@ else
 fi
 
 # 6. Leftover processes in agent scopes whose client has exited.
-slice_cgroup=$(systemctl --user show -P ControlGroup agents.slice 2>/dev/null)
 if [ -n "$slice_cgroup" ]; then
   for scope_dir in /sys/fs/cgroup"$slice_cgroup"/*.scope; do
     procs="$scope_dir/cgroup.procs"

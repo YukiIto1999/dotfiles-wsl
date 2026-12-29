@@ -69,7 +69,7 @@ if [ "$ring_frames" -eq 0 ] && [ "$stuck_relays" -eq 0 ]; then
   pass "no VMBus ring allocation failures and no stuck WSL relays this boot"
 else
   warn "this boot has $ring_frames vmbus_alloc_ring stack frames and $stuck_relays stuck Relay processes" \
-    "if new WSL terminals hang, close idle agent sessions to free memory; a WSL restart clears it"
+    "if new WSL terminals hang, check memory pressure and active work before considering a restart (docs/operations.md)"
 fi
 
 # 6. Leftover processes in agent scopes whose client has exited.
@@ -98,13 +98,11 @@ if [ -n "$slice_cgroup" ]; then
   done
 fi
 
-# 7. Agent sessions whose transcript has not changed for three days. Each keeps its memory and the OMP build it
-#    started with. Closing the tab or reloading the session on the current build is the user's call, so this only names them.
-idle_days=3
+# 7. A transcript can stay unchanged while a child or a remote operation is still running.
+unchanged_days=3
 now=$(date +%s)
-idle=()
+unchanged=()
 without_broker=()
-idle_mib=0
 for pid in $(pgrep -x omp 2>/dev/null); do
   tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q -e __omp_worker -e browser-relay && continue
   file=$(find "/proc/$pid/fd" -maxdepth 1 -lname "$HOME/.omp/agent/sessions/*" -printf '%l\n' 2>/dev/null |
@@ -116,18 +114,18 @@ for pid in $(pgrep -x omp 2>/dev/null); do
      ! grep -zEq '^--profile(=|$)' "/proc/$pid/cmdline" 2>/dev/null; then
     without_broker+=("$pid")
   fi
-  age=$(((now - $(stat -c %Y "$file")) / 86400))
-  [ "$age" -ge "$idle_days" ] || continue
+  modified=$(stat -c %Y -- "$file" 2>/dev/null) || continue
+  age=$(((now - modified) / 86400))
+  [ "$age" -ge "$unchanged_days" ] || continue
   rss=$(awk '/^VmRSS/ { print int($2 / 1024) }' "/proc/$pid/status" 2>/dev/null)
   version=$(readlink "/proc/$pid/exe" | grep -oE 'omp-[0-9][0-9.]*' | head -n 1)
-  idle+=("$pid(${version:-omp},${age}d,${rss:-0}MiB,$(readlink "/proc/$pid/cwd"))")
-  idle_mib=$((idle_mib + ${rss:-0}))
+  unchanged+=("$pid(${version:-omp},${age}d,RSS ${rss:-?}MiB,$(readlink "/proc/$pid/cwd"))")
 done
-if [ ${#idle[@]} -eq 0 ]; then
-  pass "no agent session idle for $idle_days days or more"
+if [ ${#unchanged[@]} -eq 0 ]; then
+  pass "no open OMP transcripts found unchanged for $unchanged_days days or more"
 else
-  warn "${#idle[@]} agent session(s) idle for $idle_days+ days hold $idle_mib MiB: ${idle[*]}" \
-    "close the Orca tab, or quit OMP there and run omp --resume <session file> to reload it on the current build"
+  warn "${#unchanged[@]} OMP transcript(s) unchanged for $unchanged_days+ days: ${unchanged[*]}" \
+    "work may still be running; have the owner check jobs, children and pending writes before closing (docs/operations.md)"
 fi
 
 # 8. Account-backed services are absent on a public machine.
@@ -153,7 +151,7 @@ else
 fi
 if [ "${#without_broker[@]}" -gt 0 ]; then
   warn "OMP session(s) started without a broker URL: ${without_broker[*]}" \
-    "if authentication fails, check the session log and reopen the affected session with omp -r <session file> when idle (docs/operations.md)"
+    "if authentication fails, check the session log and pending work before reopening (docs/operations.md)"
 fi
 
 # 10. Scheduled jobs (agent jobs, updates, project checks): a failed last run is a failure until the next success.

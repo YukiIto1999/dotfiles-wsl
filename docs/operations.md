@@ -129,7 +129,9 @@ slice が出たら `rollback` を使わず、起動先を移した commit だけ
 
 ## 長い仕事と中断からの再開
 
-- **WSL の停止や強制終了で落ちたとき**: Orca で pane を開けば、落ちた turn の途中から続く。「続けて」と打つ必要は無い。端末から開くときは、その directory で `omp --restore` と打って一覧から選ぶ。落ちた時に動いていた操作は、もう一度走ることがある。送信、課金、登録のように繰り返せない操作の最中だったら、`omp -r <session file>` で続けずに開き、反映先を確かめるよう頼んでから続ける。終わっていた turn と、自分で止めた turn は動き出さない。
+- **記録だけを読むとき**: 会話ファイルのパスを `file` に入れ、`LESSSECURE=1 LESSHISTFILE=- less -- "$file"` で読む。`q` で閉じる。`omp -r` も会話に記録を追加し、その後の自動復旧に影響することがある。送信、課金、登録などの途中で切れたら、まず反映先を確認する。結果が分からなければ、再送も別の担当への依頼もしない。
+- **切断した仕事を続けるとき**: 元の処理が終わり、実行中だった操作が繰り返されてもよいと確かめてから、Orca で元のペインを開くか、作業ディレクトリで `omp --restore` を実行して会話を選ぶ。端末で `omp --resume <session file>` とだけ打っても、この環境では `--restore` に変わり、未完の操作が自動で続くことがある。
+- **進行中の指示を取り消すとき**: 訂正を Enter で送るだけでは、先の応答に含まれる操作が始まることがある。先に Esc で止め、すでに始まった処理と反映先を確認してから訂正を送る。
 - **一つの目的に、何度も返答を区切る仕事を任せるとき**: `omp --goal "<目的>"` で始めるか、session の中で `/goal <目的>` と打つ。目的を満たしたと agent が確かめるまで、返答が終わっても次の仕事へ進む。`/goal pause`、`/goal resume`、`/goal drop` で止める、続ける、やめる。push や deploy の前の確認は goal の中でも残る。一度の返答で終わる仕事には要らない。
 - **新しい session へ引き継ぐとき**: 同じ project で続きを頼むだけでよい。agent は `work/` の作業記録にある要求を読み、commit と反映先の実物に照らして、残りから始める。途中で要求を変えたら、変えたことだけを伝える。
 
@@ -164,7 +166,7 @@ sparse VHD（`wsl.exe --manage <distro> --set-sparse true`）は使わない。W
 
 まず `dotfiles-doctor` を実行する。各項目は対処の操作を示す。
 
-- **新しいWSL端末が開かない・固まる**: doctor の `vmbus_alloc_ring` と stuck Relay を見る。guest の memory に大きな連続領域が無いと、新しい接続の ring を確保できず Relay が待ち続ける。doctor が 3 日以上止まった session を名指しするので、閉じるか今の版で開き直して memory を空ける。直らなければ作業中の session が無い時に WSL を再起動する。Windows Update の停止は WSL 側からは操作しない。
+- **新しい WSL 端末が開かない・固まる**: `dotfiles-doctor` の `vmbus_alloc_ring` と `stuck Relay` を見る。連続した空きメモリが足りず、新しい接続を待ち続けている場合がある。`unchanged` は会話記録が 3 日以上更新されていないという意味で、作業が止まったとは限らない。持ち主が実行中の処理、子、承認待ち、送信先への反映を確認するまで閉じない。WSL の再起動はすべての仕事が終わってからにする。Windows Update の停止は WSL 側からは操作しない。
 - **memory が逼迫する**: `systemd-cgtop -m` で大きい cgroup を探す。agent の session は `agents.slice` の scope にあり、上限を超えるとその中で OOM が起き、systemd-oomd が pressure の高い cgroup を止める。session の scope が大きければ、重い子処理を抱えている。重い走行は自分の scope に置く（[tools](tools.md#重い走行)）。
 - **MCP の tool が使えない**: OMP が server を必要時に起動する（`/mcp` で状態を確認、`/mcp reload` で設定を読み直す）。GitHub の token は `/run/secrets` の file から server の起動時に読む。
 - **WSL で名前解決が遅い・失敗する**: `resolvectl status` で今使っている上流（Current DNS Server）を見る。公開 resolver に切り替わっていれば、DNS tunneling が応答していなかったことを示す。`resolvectl statistics` でキャッシュの当たり、`resolvectl query <名前>` で応答の出所（cache か network か）と所要時間を確かめる。tunneling が戻っていれば `sudo systemctl restart systemd-resolved` で先頭の上流から使い直させる。

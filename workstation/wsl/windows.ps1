@@ -14,7 +14,8 @@
   -Image PATH       verify a downloaded nixos.wsl against the pinned release before import
   -Location DIR     check that DIR is unused before importing into it
 
-  Lines start with PASS, WARN or FAIL (required state) or OPT (optional apps, never a failure).
+  INFO shows free space on the Windows volume, not a verdict on a job's requirements.
+  PASS, WARN or FAIL report required state. OPT is for optional apps, never a failure.
   Exit status: 0 no FAIL, 1 at least one FAIL, 2 invalid arguments or the check itself broke.
 
 .EXAMPLE
@@ -128,11 +129,41 @@ if (First $rebootKeys) { Warn 'Windows has a pending reboot' 'reboot only after 
 else { Pass 'no pending reboot' }
 
 # 6. The distribution. An existing registration is never replaced: wsl --import refuses the name.
-$distros = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' -ErrorAction SilentlyContinue |
-    ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath } | Where-Object DistributionName)
+# Resolve the volume of the file, not the drive letter of its parent (it may contain a mount point).
+function Show-VhdSpace($Registration) {
+  $base = $Registration.BasePath -replace '^\\\\\?\\', ''
+  $file = $Registration.VhdFileName
+  if (-not $file) { $file = 'ext4.vhdx' }
+  try {
+    if (-not $base) { throw 'missing BasePath' }
+    $path = Join-Path $base $file
+    $volume = Get-Volume -FilePath $path -ErrorAction Stop
+    if (-not $volume.Path -or $null -eq $volume.SizeRemaining) { throw 'no volume information' }
+    $name = if ($volume.DriveLetter -match '^[A-Z]$') { "$($volume.DriveLetter):" } else { $volume.Path }
+    Write-Output "INFO  Windows volume $name for $path has $($volume.SizeRemaining) bytes free (job requirements not assessed)"
+  }
+  catch {
+    $reason = if ($_.CategoryInfo.Category -eq 'PermissionDenied' -or $_.Exception -is [UnauthorizedAccessException]) { 'access denied' } else { 'volume lookup failed' }
+    Warn "Windows VHDX free space unknown ($reason)" 'check the registered VHDX path and Get-Volume -FilePath permissions before a large job'
+  }
+}
+
+try {
+  $lxss = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss'
+  $distros = @(if (Test-Path -LiteralPath $lxss) {
+    Get-ChildItem -LiteralPath $lxss | ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath } | Where-Object DistributionName
+  })
+}
+catch {
+  Fail 'cannot read WSL registrations; Windows VHDX free space unknown' 'check access to the Lxss registry key as the Windows user'
+  exit 1
+}
 $distro = $distros | Where-Object { $_.DistributionName -eq $DistroName } | Select-Object -First 1
 if ($distro -and $Location) { Fail "distribution $DistroName is already registered" 'use the existing distribution or choose a different name for a new import' }
-elseif ($distro -and $distro.Version -eq 2) { Pass "distribution $DistroName is registered (WSL 2) at $($distro.BasePath)" }
+elseif ($distro -and $distro.Version -eq 2) {
+  Pass "distribution $DistroName is registered (WSL 2) at $($distro.BasePath)"
+  Show-VhdSpace $distro
+}
 elseif ($distro) { Fail "distribution $DistroName is registered as WSL $($distro.Version)" 'WSL 1 is unsupported; import a new distribution under another name' }
 elseif (-not $Location) { Warn "distribution $DistroName is not registered" 'verify nixos.wsl and import it (docs/windows.md); -Image and -Location check both first' }
 

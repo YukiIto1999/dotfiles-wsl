@@ -46,11 +46,12 @@ else
 fi
 
 # 3. Disk space for the root filesystem, which holds /nix/store.
-free_gib=$(df --output=avail -BG / | tail -1 | tr -dc '0-9')
-if [ "${free_gib:-0}" -ge "$minimum_free_gib" ]; then
-  pass "${free_gib} GiB free on /"
+if ! free_bytes=$(df --output=avail -B1 / | tail -1 | tr -d '[:space:]') || [[ ! $free_bytes =~ ^[0-9]+$ ]]; then
+  fail "free space on / is unknown" "check df -B1 / before starting a large job"
+elif (( free_bytes < minimum_free_gib * 1024 ** 3 )); then
+  fail "$free_bytes bytes free on / (below $minimum_free_gib GiB)" "check the largest directories and verify ownership and active work before cleanup"
 else
-  fail "${free_gib} GiB free on / (threshold ${minimum_free_gib} GiB)" "nix-collect-garbage --delete-older-than 7d; clear large caches in ~/.cache"
+  pass "$((free_bytes / 1024 ** 3)) GiB free on /"
 fi
 
 # 4. Memory pressure: sustained full stalls mean work is waiting on memory.
@@ -200,11 +201,15 @@ if [ -n "$notes_config" ]; then
     fail "cannot convert notes configuration path" "check WSL interop and /etc/dotfiles/notes.json"
   fi
 fi
-if windows_check=$(/bin/wslpath -w @windowsCheck@) &&
-   timeout 30 "$powershell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$windows_check" "${windows_args[@]}"; then
+if ! windows_check=$(/bin/wslpath -w @windowsCheck@); then
+  fail "cannot convert Windows check path; VHDX free space unknown" "check WSL interop (docs/windows.md)"
+elif timeout 30 "$powershell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$windows_check" "${windows_args[@]}"; then
   pass "Windows interop and prerequisites"
 else
-  fail "Windows prerequisites or WSL interop" "see docs/windows.md; run windows.ps1 from Windows to isolate interop failures"
+  case $? in
+    1) fail "Windows prerequisites" "see the Windows diagnostics above and docs/windows.md" ;;
+    *) fail "Windows check did not complete; VHDX free space unconfirmed" "run windows.ps1 from Windows to isolate interop failures (docs/windows.md)" ;;
+  esac
 fi
 
 # 13. Age alone cannot distinguish an interrupted test from a long-running one.

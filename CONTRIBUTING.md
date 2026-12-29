@@ -13,11 +13,13 @@
 
 ## 検証
 
-最後の source 変更の後に一度実行する。format、lint、shellcheck、host の評価、残した script の振る舞い検査を含む。`--keep-going` は、一つ失敗しても残りの検査を走らせ、失敗を一度で全部示す。
+最後の変更の後に一度実行する。format、lint、shellcheck、host の評価、script の振る舞いを検査する。`--keep-going` を付けて、一つ失敗しても残りの検査を続ける。
 
 ```bash
-nix flake check --keep-going
+heavy-run verify --memory 5 -- nix flake check --keep-going --max-jobs 1 --cores 1
 ```
+
+この開発機では他の仕事が終わるのを待たずに始める。5 GiB は検査を起動する側の上限で、別に動く `nix-daemon` のビルドには効かない。この呼び出しでは同時に一つだけローカルでビルドし、各ビルダーに並列度 1 を指定する。[重い走行](docs/tools.md#重い走行)を参照。
 
 Nix の Git source に入らない未追跡 file は、検査の前に`git add`または`git add -N`で追跡する。
 配備したら`dotfiles-doctor`と、変えた機能を実際に使って確かめる。検査の合格だけでは配備の成立とみなさない。

@@ -84,7 +84,7 @@ wsl.exe --distribution NixOS --user nixos
 
 ## 変更と適用
 
-1. checkout で変更し、`nix flake check --keep-going` を通して commit する。
+1. checkout で変更し、[この開発機での検査](../CONTRIBUTING.md#検証)を通して commit する。
 2. `dotfiles-rebuild` を実行する。既定では commit 済みの HEAD を build して切り替える。共有 checkout に他 session の未 commit の変更があっても入らない。未 commit の変更を試すときは `--worktree` を付ける。
 3. 表示された closure の差分と、WSLの再起動が必要かの案内を確かめる。`/etc/wsl.conf` が変わったときだけ、作業中の session が無い時に `wsl.exe --shutdown` する。
 4. service、timer、slice の宣言を消す変更では、switch がそれらを止める。slice を止めると、その中で動いている command（他 session の build や検証）も止まる。slice を消す、または名前を変えるときは、[slice の廃止と復旧](#slice-の廃止と復旧)の手順で二段階に分ける。
@@ -123,7 +123,7 @@ slice が出たら `rollback` を使わず、起動先を移した commit だけ
 
 ## 更新
 
-- flake input: `nix flake update [INPUT]` → `nix flake check --keep-going` → commit → `dotfiles-rebuild`。
+- flake input: `nix flake update [INPUT]` → [検査](../CONTRIBUTING.md#検証) → commit → `dotfiles-rebuild`。
 - OMP と agy: `dotfiles-omp-update.timer` と `dotfiles-agy-update.timer` が毎日 profile（`~/.local/state/nix/profiles/omp`、`~/.local/state/nix/profiles/agy`）を llm-agents.nix の最新へ更新し、起動確認に失敗すれば元へ戻す。手動では `systemctl --user start dotfiles-omp-update.service`（agy は `dotfiles-agy-update.service`）。OMP の版が変わると、auth broker も同じ版で起動し直す。profile が無い間は flake input `llm-agents` の固定版で起動する。agy の自己更新は止めている。
 - architecture-standard の skill: agent が本文を読む checkout（`~/environment/architecture-standard`）へ link しているので、checkout の更新がそのまま次の読込から効く。
 

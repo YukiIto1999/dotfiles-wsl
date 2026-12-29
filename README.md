@@ -38,7 +38,8 @@ nix --extra-experimental-features 'nix-command flakes' run github:YukiIto1999/do
 ## よく使う操作
 
 ```bash
-nix flake check --keep-going  # 変更の検査
+# この開発機での変更の検査
+heavy-run verify --memory 5 -- nix flake check --keep-going --max-jobs 1 --cores 1
 dotfiles-rebuild              # commit 済みの HEAD を build して切り替える
 dotfiles-rebuild rollback     # 直前の世代へ戻す
 dotfiles-doctor               # 状態の点検と対処の案内

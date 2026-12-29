@@ -176,7 +176,7 @@ SCRIPT
 owner=$!
 IFS= read -rt 60 _ <&7 || fail "concurrent accept did not start"
 clone=$(cat "$root/location")
-locks=("$XDG_CACHE_HOME"/heavy-run/accept/.run-??????)
+locks=("$XDG_CACHE_HOME"/heavy-run/accept/.run-*)
 [[ ${#locks[@]} == 1 && -d ${locks[0]} ]] || fail "missing run lock"
 kill -KILL "$owner"
 wait "$owner" 2>/dev/null || :

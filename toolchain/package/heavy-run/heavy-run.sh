@@ -73,12 +73,17 @@ esac
 
 nested=false
 [[ -n "${HEAVY_RUN_SCOPE:-}" ]] && nested=true
+scope=
 if $nested || ! systemctl --user show --property=Version >/dev/null 2>&1; then
   # 外側の scope の上限をそのまま使う。入れ子の scope は作らない
   run=("$@")
 else
   # 呼び手の cgroup。dotfiles-doctor は、呼び手の残る走行を置き去りの process と区別する
   owner=$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)
+  if [[ "$kind" == accept ]]; then
+    scope="heavy-run-$(cat /proc/sys/kernel/random/uuid).scope"
+    properties+=(--unit="$scope")
+  fi
   run=(systemd-run --user --scope --quiet --collect "${properties[@]}" -- env HEAVY_RUN_SCOPE="$kind" HEAVY_RUN_OWNER="$owner" choom -n 500 -- "$@")
 fi
 
@@ -100,15 +105,35 @@ name=".heavy-run-$(basename "$top")"
 # 再起動で変わりうる装置番号ではなく inode と作成時刻を使う。作成時刻が取れない場所では次回の自動回収をしない。
 identity() { TZ=UTC0 stat -c '%i:%w' -- "$1"; }
 
+# 最後のプロセスが終了しても systemd が scope を片付けるまでは active と出る。
+# 子の cgroup も含めたカーネルの値を見る。照会中に消えた場合は manager に終了を確かめる。
+scope_finished() {
+  local unit=$1 group populated state
+  group=$(systemctl --user show -P ControlGroup -- "$unit" 2>/dev/null) || return 1
+  if [[ -n "$group" ]]; then
+    if populated=$(sed -n 's/^populated //p' "/sys/fs/cgroup$group/cgroup.events" 2>/dev/null); then
+      [[ "$populated" == 0 ]]
+      return
+    fi
+    [[ ! -d "/sys/fs/cgroup$group" ]] || return 1
+  fi
+  state=$(systemctl --user show -P ActiveState -- "$unit" 2>/dev/null) && [[ "$state" == inactive ]]
+}
+
 # 元の作業木がなくても回収する。作り直された同名の場所や、親の終了後も子が使うコピーには触れない。
 reclaim() (
   local dir=$1 path stamp
   [[ -d "$dir" && ! -L "$dir" && -f "$dir/owner" ]] || return 0
   exec 8<"$dir" || return 0
   flock -n 8 || return 0
+  # ロックを継がず別名でコピーを使う子も、同じ scope に残る。状態が読めないときも消さない。
   if [[ -f "$dir/clone" ]]; then
     { IFS= read -r -d '' path && IFS= read -r stamp; } <"$dir/clone" || return 0
     [[ "$path" == /* && "${path##*/}" == .heavy-run-*-?????? ]] || return 0
+    if [[ "$dir" == *.scope ]] && ! scope_finished "${dir##*/.run-}"; then
+      echo "heavy-run: 受入の終了を確認できないためコピーを残した: $path" >&2
+      return 0
+    fi
     if [[ -e "$path" || -L "$path" ]]; then
       if [[ ! -d "$path" || -L "$path" || "$stamp" != "$(identity "$path")" ||
             ( "$stamp" == *:- && "$dir" != "${scratch:-}" ) ]]; then
@@ -127,11 +152,19 @@ reclaim() (
   fi
   rm -rf -- "$dir" || echo "heavy-run: 作業記録を回収できなかった: $dir" >&2
 )
-for stale in "$cache"/.run-??????; do
-  reclaim "$stale"
-done
-
-scratch=$(mktemp -d "$cache/.run-XXXXXX")
+# 旧版の回収はロックだけを見る。旧版には scope 付きの作業を回収させず、こちらも旧版の終了を推測しない。
+if [[ -n "$scope" ]]; then
+  for stale in "$cache"/.run-heavy-run-*.scope; do
+    reclaim "$stale"
+  done
+  scratch="$cache/.run-$scope"
+  mkdir -m 700 "$scratch"
+else
+  for stale in "$cache"/.run-??????; do
+    reclaim "$stale"
+  done
+  scratch=$(mktemp -d "$cache/.run-XXXXXX")
+fi
 exec 9<"$scratch"
 flock -s 9
 : >"$scratch/owner"

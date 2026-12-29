@@ -2,6 +2,13 @@
 # dotfiles-doctor: a short list of checks that each name an action. Exit 1 when any check fails.
 set -uo pipefail
 
+case "${1:-}" in
+  auth) shift; exec @python@ -I @auth@ "$@" ;;
+  -h | --help) echo 'usage: dotfiles-doctor [auth PID [YYYY-MM-DDTHH:MM[:SS][+09:00]]]'; exit 0 ;;
+  '') ;;
+  *) echo 'usage: dotfiles-doctor [auth PID [YYYY-MM-DDTHH:MM[:SS][+09:00]]]' >&2; exit 2 ;;
+esac
+
 repo=@dotfilesDir@
 minimum_free_gib=@minimumFreeGiB@
 hindsight_url=@hindsightUrl@
@@ -148,7 +155,7 @@ else
 fi
 if [ "${#without_broker[@]}" -gt 0 ]; then
   warn "OMP session(s) started without a broker URL: ${without_broker[*]}" \
-    "if authentication fails, check the session log and pending work before reopening (docs/operations.md)"
+    "for No API key, run dotfiles-doctor auth PID; check pending work before reopening (docs/operations.md)"
 fi
 
 # 10. Scheduled jobs (agent jobs, updates, project checks): a failed last run is a failure until the next success.

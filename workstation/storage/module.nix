@@ -8,7 +8,8 @@
 let
   cfg = config.dotfiles.workstation.storage;
   # WSL の kernel は書き込みの量を絞る WBT を持たず、仮想 disk は要求を 1,900 件まで一度に受け取る。
-  # 溜まった書き込みの後ろに読みが並ぶため、受け取る件数を絞って残りを kernel に置き、BFQ に読みを先に選ばせる
+  # 溜まった書き込みの後ろに読みが並ぶため、受け取る件数を絞って残りを kernel に置き、BFQ に読みを先に選ばせる。
+  # 仮想 disk は回転する disk と名乗って先読みが 8 MiB になるため、SSD の既定の 128 KiB へ戻す
   diskQueue = pkgs.writeShellScript "dotfiles-disk-queue" ''
     set -euo pipefail
 
@@ -17,6 +18,7 @@ let
     block=/sys/class/block/''${disk##*/}
     echo 8 >"$block/device/queue_depth"
     echo bfq >"$block/queue/scheduler"
+    echo 128 >"$block/queue/read_ahead_kb"
   '';
 in
 {

@@ -62,7 +62,7 @@ agentへ渡す情報は、効かせ方で置き場所を分ける。一般的な
 | `agents/RULES.md` | 実行していない確認を済んだと書かないこと。利用者への最終の完了報告で、判定器を変えた作業なら `judge-diff` を走らせ、変えた判定器ごとに出所を書くこと。重い走行を始める前に `docs/tools.md` を読む案内 |
 | `toolchain/package/judge-diff/` | 作業を始める前のコミット（省けば統合先との merge-base）からの差分で、変えた判定器（比較元の `.gitattributes` の `judge` 属性と、テスト、snapshot、検査の規則と設定の path の型）と、skip、消えた assertion、足した検査の抑止を挙げる。README、`*.md`、`docs/` などの文書は `judge` を宣言しない限り候補にせず、空白と改行だけを変えた行（formatter の折り返し）は変更に数えない。候補が無ければ 1 行だけ出す。合否は決めない。テストは `judge_diff_test.py` |
 | `docs/tools.md` の「重い走行」 | 検証（受入、build、全量のテスト）と分析（mutation、全量の回帰、長い探索、学習のループ）を、セッションの scope の外の自分の scope で走らせる command。検証は `agents.slice` に走行ごとのメモリの上限、分析は `agents-analysis.slice`。分析の問い、上限、結果を読む時刻と量、session を越える unit と回収の手順 |
-| `workstation/memory/module.nix` | `agents-analysis.slice`（`agents.slice` の中、CPU は idle、memory は物理の 25% で回収を待たせ 40% で分析の中で OOM）。入場の待ちは置かない。I/O の重みは開発の disk に効かないので置かない |
+| `workstation/memory/module.nix` | `agents-analysis.slice`（`agents.slice` の中、CPU は idle、memory は物理の 25% で回収を待たせ 40% で分析の中で OOM）。入場の待ちは置かない。I/O の重みは、user manager に io の制御を委譲していないので効かず、置かない |
 | skill | 生成による検査（標準の `property-testing`、本文と同じ checkout から）。利用者が呼ぶ、project に操作の手順の skill を作る `create-verification-skill`（地図は機能を変える変更の中で直す）と、形式検証の `create-formal-verification-skill`、`maintain-formal-verification-skill`、`statechart`（pstack）。どれも重い生成を伴うので、agent が自分で起動しない。形式検証は、具体例のテストでは尽くせない、取消、再試行、順序、世代の組み合わせに使う（`docs/tools.md` の「形式検証」） |
 
 - 標準が段（T0〜T3）と入口名と pre-push からの起動を手順に定めていた間は、環境の gate を撤去した後も、project に上限の宣言、自作の orchestrator、同じ内容を cache なしで走らせ直す全量の回帰が残り、agent は段の名前と hook を根拠に検査を選んでいた。2026-12-04 に標準を、変更が触れる性質ごとの検証義務と、受入（送る内容に一度）と分析（待たない）の区別へ改めた。
@@ -140,6 +140,7 @@ WSL は NAT モードで動かす。
 ## 仮想 disk と page file
 
 - WSL の root（`ext4.vhdx`）は D: の QLC の SATA SSD（1 TB）にあり、C: は NVMe の SSD（512 GB）である。root の ext4 は discard なしで mount し、消した領域は保守の時間に回収する（[運用](operations.md#仮想-disk-の容量回収)）。
+- root の disk は、一度に渡す要求を 8 件に絞り、残りを kernel の BFQ に並べ替えさせる（`workstation/storage/module.nix`）。WSL の kernel は書き込みの量を絞る仕組み（WBT）を持たず、仮想 disk は要求を 1,900 件まで受け取るので、build や DB の書き込みが溜まると、後から来た読みがその全部を待つ。2026-12-31 には書き込み約 1,060 件の後ろで読みが平均 25.8 秒待っていた。同じ書き込みの負荷をかけた計測で、4 KiB の読みの p90 は 3.8〜4.0 秒から 0.12〜0.15 秒になり、書き込みの速さは変わらなかった。代わりに、空いた disk での並列 32 の乱読は毎秒約 11,700 回から 4,300〜5,600 回に減る。root を NVMe に移したら要らない。
 - Windows の page file は C: に置く。自動管理の Windows は D: を選んでいて、Windows の paging（WSL の VM の memory の追い出しを含む）が VHDX と同じ disk で WSL の I/O と競合していた。2026-11-28 に C: のシステム管理サイズへ移した。
 
 ## 記憶と知識

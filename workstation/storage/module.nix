@@ -7,6 +7,17 @@
 
 let
   cfg = config.dotfiles.workstation.storage;
+  # WSL の kernel は書き込みの量を絞る WBT を持たず、仮想 disk は要求を 1,900 件まで一度に受け取る。
+  # 溜まった書き込みの後ろに読みが並ぶため、受け取る件数を絞って残りを kernel に置き、BFQ に読みを先に選ばせる
+  diskQueue = pkgs.writeShellScript "dotfiles-disk-queue" ''
+    set -euo pipefail
+
+    ${lib.getExe' pkgs.kmod "modprobe"} bfq
+    disk=$(${lib.getExe' pkgs.util-linux "findmnt"} --noheadings --raw --output SOURCE /)
+    block=/sys/class/block/''${disk##*/}
+    echo 8 >"$block/device/queue_depth"
+    echo bfq >"$block/queue/scheduler"
+  '';
 in
 {
   options.dotfiles.workstation.storage = {
@@ -41,6 +52,16 @@ in
   config.services.fstrim.enable = false;
   # WSL では systemd-remount-fs が省略されるため同 unit での root 再 mount は不可
   config.wsl.wslConf.boot.command = "${lib.getExe' pkgs.util-linux "mount"} -o remount,nodiscard /";
+
+  config.systemd.services.dotfiles-disk-queue = {
+    description = "Let reads overtake queued writes on the WSL root disk";
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = diskQueue;
+    };
+  };
 
   # 一時 directory を走査するだけの process でも atime が更新され、既定の判定では期限切れにならない。
   # systemd 既定の tmp.conf を同名で置き換え、age-by から atime（a/A）だけを外す

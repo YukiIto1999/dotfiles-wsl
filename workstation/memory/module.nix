@@ -190,7 +190,7 @@ in
 
     # 受入を待たせない分析（mutation、全量の回帰、長い探索）の置き場。入場の待ちは置かず、CPU が空いたときだけ使わせる。
     # 2026-12-04 の試作（CPU 4 コアに固定、時間に依存するテスト 48 件）で、並走する分析が通常の重みなら受入は 2.4〜3.2 倍遅れて 47 件落ち、
-    # idle なら分析なしと同じ時間で 0 件だった。I/O の重みは置かない。開発の disk は scheduler が none で io.cost も無く、効かない。
+    # idle なら分析なしと同じ時間で 0 件だった。I/O の重みは置かない。user manager に io の制御が委譲されておらず、効かない。
     # memory は上の analysis の上限で、受入より先に分析を絞る
     systemd.user.slices.agents-analysis = {
       description = "受入を待たせない分析";

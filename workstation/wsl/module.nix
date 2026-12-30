@@ -53,6 +53,22 @@ let
     '';
   };
 
+  # Windows 側でアプリが volume を作り直す drive は、つないだままだと古い接続が ENODEV（No such device）で残る
+  # （2026-12-05 に GoogleDriveFS の再起動で起きた）。読めなくなった drive だけを外し、次に開くときに新しくつなぐ。
+  # 使わない間に外す x-systemd.idle-timeout は使わない。umount は root の disk へ溜まった書き込みが片付くまで kernel の中で待ち
+  # （2026-12-31 の計測で 9 分）、その間は / を bind する sandbox（Nix の build、bwrap）がどれも始まらない
+  driveLetters = map (drive: lib.toLower (lib.substring 0 1 drive)) wsl.extraDrives;
+  driveReconnect = pkgs.writeShellScript "dotfiles-drive-reconnect" ''
+    set -euo pipefail
+
+    for letter in ${toString driveLetters}; do
+      if systemctl is-active --quiet "mnt-$letter.mount" && ! ls "/mnt/$letter" >/dev/null; then
+        echo "<5>/mnt/$letter is unreadable; detaching it so that the next access reconnects"
+        ${lib.getExe' pkgs.util-linux "umount"} --lazy "/mnt/$letter"
+      fi
+    done
+  '';
+
   # Orca などの外部ツールが非ログインシェルで呼び出す標準 POSIX / coreutils コマンド
   coreutilsBins = [
     "base64"
@@ -205,8 +221,8 @@ in
   config.users.users.root.linger = true;
 
   config.fileSystems = builtins.listToAttrs (
-    map (drive: {
-      name = "/mnt/${lib.toLower (lib.substring 0 1 drive)}";
+    lib.zipListsWith (drive: letter: {
+      name = "/mnt/${letter}";
       value = {
         device = drive;
         fsType = "drvfs";
@@ -215,13 +231,27 @@ in
           "nofail"
           "x-systemd.automount"
           "x-systemd.mount-timeout=10s"
-          # Google ドライブのように Windows 側でアプリが volume を作り直す drive は、つないだままだと古い接続が
-          # ENODEV（No such device）で残る（2026-12-05 に GoogleDriveFS の再起動で起きた）。使わない間は外し、次に開くときに新しくつなぐ
-          "x-systemd.idle-timeout=60"
         ];
       };
-    }) wsl.extraDrives
+    }) wsl.extraDrives driveLetters
   );
+
+  config.systemd.services.dotfiles-drive-reconnect = lib.mkIf (wsl.extraDrives != [ ]) {
+    description = "Detach Windows drives whose connection has gone stale";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = driveReconnect;
+      # 毎分の開始と終了を journal に残さない
+      LogLevelMax = "notice";
+    };
+  };
+  config.systemd.timers.dotfiles-drive-reconnect = lib.mkIf (wsl.extraDrives != [ ]) {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "1min";
+      OnUnitActiveSec = "1min";
+    };
+  };
 
   # WSL の NAT は新しい flow の最初の packet を時々落とし（2026-11-27 の計測で 0.2〜0.8%）、glibc はその度に 5 秒待っていた。
   # nsncd はキャッシュしないので、キャッシュする systemd-resolved を前に置き、上流は NAT を通らない WSL の DNS tunneling を先頭にする

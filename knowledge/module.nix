@@ -248,7 +248,8 @@ in
         HINDSIGHT_API_RETAIN_LLM_1_API_KEY=${config.sops.placeholder.${commandCodeKey}}
         HINDSIGHT_API_RETAIN_LLM_1_BASE_URL=https://api.commandcode.ai/provider/v1
         HINDSIGHT_API_RETAIN_LLM_1_MODEL=deepseek/deepseek-v4.1-flash
-        HINDSIGHT_API_RETAIN_LLM_1_DEFAULT_HEADERS={"User-Agent":"hindsight/${hindsightVersion} (dotfiles-project-memory)"}
+        # CommandCodeもCommandCode-Session-Idの無い要求を400で拒否する。
+        HINDSIGHT_API_RETAIN_LLM_1_DEFAULT_HEADERS={"User-Agent":"hindsight/${hindsightVersion} (dotfiles-project-memory)","CommandCode-Session-Id":"dotfiles-project-memory"}
         HINDSIGHT_API_RETAIN_LLM_1_MAX_RETRIES=1
       '';
     };

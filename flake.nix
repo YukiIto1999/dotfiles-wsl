@@ -133,11 +133,8 @@
       };
 
       checks.${system} = {
-        format = runCheck "format" [ pkgs.nixfmt-tree ] ''
-          cp -r --no-preserve=mode ${source} src
-          cd src
-          treefmt --ci --no-cache
-        '';
+        # treefmt は file の列挙が 10 秒を越えると整形の良否によらず落ちるので、disk が込む間も答えの変わらない nixfmt を直に呼ぶ
+        format = runCheck "format" [ pkgs.nixfmt ] "find ${source} -name '*.nix' -exec nixfmt --check {} +";
         statix = runCheck "statix" [ pkgs.statix ] "statix check --config ${source}/statix.toml ${source}";
         deadnix = runCheck "deadnix" [ pkgs.deadnix ] "deadnix --fail ${source}";
         shellcheck = runCheck "shellcheck" [ pkgs.shellcheck ] ''

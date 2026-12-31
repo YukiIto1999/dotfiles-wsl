@@ -80,6 +80,10 @@ if $nested || ! systemctl --user show --property=Version >/dev/null 2>&1; then
 else
   # 呼び手の cgroup。dotfiles-doctor は、呼び手の残る走行を置き去りの process と区別する
   owner=$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)
+  # 一時の unit から呼ばれた走行は、unit を止めたときに scope の中まで止める
+  if [[ "$owner" == */user@*.service/*.service ]]; then
+    properties+=(-p "PartOf=${owner##*/}")
+  fi
   if [[ "$kind" == accept ]]; then
     scope="heavy-run-$(cat /proc/sys/kernel/random/uuid).scope"
     properties+=(--unit="$scope")

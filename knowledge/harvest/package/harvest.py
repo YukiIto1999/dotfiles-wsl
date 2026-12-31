@@ -11,24 +11,33 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from journal import (
     TERMINAL_MEMORY_FAILURES,
+    TEXT,
     JournalError,
     MemoryCommandError,
+    Question,
     Session,
+    UnreadableOutput,
     atomic_write,
     chunks,
     clip,
+    closed,
     memory,
     project_root,
+    readable,
     sessions_in,
-    summarize,
 )
 
 PROG = "dotfiles-agent-memory-harvest"
-PROMPT = Path(__file__).resolve().parent / "prompt.md"
 KINDS = ("correction", "decision", "preference")
+HARVEST = Question(
+    Path(__file__).resolve().parent / "prompt.md",
+    "candidates",
+    closed(ref=TEXT, kind={"enum": list(KINDS)}, situation=TEXT, content=TEXT),
+)
 # client が利用者の発言へ差し込む block。利用者の言葉ではないため model へ渡さない
 INJECTED = re.compile(r"<(project_memory|system-reminder)\b[^>]*>.*?</\1\s*>", re.DOTALL | re.IGNORECASE)
 
@@ -134,24 +143,17 @@ def messages_of(sessions: list[Session], stored: set[str]) -> list[Message]:
     return found
 
 
-def candidates(answer: str, messages: dict[str, Message]) -> list[tuple[Message, str, str, str]]:
-    text = answer.strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.DOTALL)
-    try:
-        value = json.loads(fenced.group(1) if fenced else text)
-    except ValueError:
-        value = None
-    if not isinstance(value, list):
-        raise HarvestError("the model did not answer a JSON array")
+def candidates(items: list[Any], messages: dict[str, Message]) -> list[tuple[Message, str, str, str]]:
     found = []
-    for item in value:
+    for item in items:
         if not isinstance(item, dict):
-            raise HarvestError("the model answered a candidate that is not an object")
-        message = messages.get(item.get("ref"))
+            raise UnreadableOutput("the model answered a candidate that is not an object")
+        ref = item.get("ref")
+        message = messages.get(ref) if isinstance(ref, str) else None
         kind = item.get("kind")
         content = item.get("content")
         if message is None or kind not in KINDS or not isinstance(content, str) or not content.strip():
-            raise HarvestError(f"the model answered an invalid candidate: ref={item.get('ref')!r} kind={kind!r}")
+            raise UnreadableOutput(f"the model answered an invalid candidate: ref={ref!r} kind={kind!r}")
         # 将来の場面は保存の判定にだけ使う。書けなかった候補は空として返し、呼び出し側が捨てる
         situation = item.get("situation")
         found.append((message, kind, content.strip(), situation.strip() if isinstance(situation, str) else ""))
@@ -204,9 +206,14 @@ def harvest_project(options: argparse.Namespace, sessions: list[Session], state:
         return
     memories = "\n".join(f"- ({item.get('kind')}) {clip(item['content'])}" for item in remembered) or "なし"
     heading = f"project: {root}\n\n" if root_allowed else ""
-    for part in chunks([f"[{ref}] {clip(message.text)}" for ref, message in messages.items()]):
+    parts = chunks([f"[{ref}] {clip(message.text)}" for ref, message in messages.items()])
+    for number, part in enumerate(parts, start=1):
         material = f"{heading}## 保存済みの記憶\n{memories}\n\n## 利用者の発言\n{part}"
-        for message, kind, content, situation in candidates(summarize(options, PROMPT, material), messages):
+        found = readable(
+            options, HARVEST, material, f"{PROG}: {cwd}", f"{HARVEST.prompt.name} (part {number}/{len(parts)})",
+            lambda items: candidates(items, messages),
+        )
+        for message, kind, content, situation in found:
             if not situation:
                 print(f"no-situation: {message.source}")
                 continue

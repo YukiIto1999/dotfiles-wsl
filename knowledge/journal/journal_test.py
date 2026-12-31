@@ -164,7 +164,8 @@ def malformed_items(base: dict) -> dict[str, object]:
 
 
 # journal が呼ぶ omp の代わり。system prompt の file 名で extract と synthesize を区別し、
-# 試験が書いた script の最初に当てはまる rule の応答をそのまま返す。意味の良し悪しは判定しない
+# 試験が書いた script の最初に当てはまる rule の応答をそのまま返す。意味の良し悪しは判定しない。
+# 文字列の応答は、結果を返さずに文章で終えた model を表す
 FAKE_OMP = """\
 import json, os, sys
 from pathlib import Path
@@ -216,7 +217,10 @@ for rule in json.loads(Path(os.environ["FAKE_OMP_SCRIPT"]).read_text(encoding="u
         reply = rule["attempts"][sum(call["stage"] == stage and call["material"] == material for call in earlier) - 1]
     else:
         reply = rule["reply"]
-    print(reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False))
+    if isinstance(reply, str):
+        print("the run ended without a yield", file=sys.stderr)
+        sys.exit(4)
+    print(json.dumps(reply, ensure_ascii=False))
     break
 else:
     print(json.dumps({"subjects" if stage == "arrange" else "insights": []}))
@@ -1031,7 +1035,7 @@ class JournalTest(unittest.TestCase):
     def test_a_model_output_that_cannot_be_read_as_insights_fails_the_day_and_keeps_the_published_day(self):
         self.run_journal("--date", DAY.isoformat())
         cases = {
-            "prose instead of JSON": "技術的な知見は見つからなかった。",
+            "prose instead of a result": "技術的な知見は見つからなかった。",
             "an array at the top level": [INSIGHT_0923],
             "an extra top-level key": {"insights": [], "note": "余分"},
             "no insights key": {"results": []},
@@ -1045,14 +1049,13 @@ class JournalTest(unittest.TestCase):
 
     def test_an_unreadable_output_is_asked_again_with_the_same_material_and_the_day_is_published(self):
         readable = {"insights": [INSIGHT_0923]}
-        cut = json.dumps(readable, ensure_ascii=False)[:-10]
         for stage in ("extract", "synthesize"):
             with self.subTest(stage):
                 self.calls_log.unlink(missing_ok=True)
                 self.script = {
                     "extract": self.route(A_BOUNDARY[1], readable),
                     "synthesize": self.route(A_BOUNDARY[1], readable),
-                    stage: [{"when": A_BOUNDARY[1], "attempts": [cut, "", readable]}],
+                    stage: [{"when": A_BOUNDARY[1], "attempts": ["知見なし", {"insights": INSIGHT_0923}, readable]}],
                 }
                 self.save_script()
 
@@ -1063,9 +1066,10 @@ class JournalTest(unittest.TestCase):
                 asked = [call["material"] for call in self.calls(stage) if A_BOUNDARY[1] in call["material"]]
                 self.assertEqual(asked, asked[:1] * 3)
                 first, second = errors.splitlines()
-                for reported in (DAY.isoformat(), f"{stage}.md", "attempt 1 of 3", "not JSON", f"of {len(cut)} characters"):
+                for reported in (DAY.isoformat(), f"{stage}.md", "attempt 1 of 3", "ended without a yield"):
                     self.assertIn(reported, first)
-                self.assertIn("attempt 2 of 3", second)
+                for reported in ("attempt 2 of 3", "exactly the array insights"):
+                    self.assertIn(reported, second)
                 self.assertNotIn(INSIGHT_0923["finding"], errors)
 
     def test_a_malformed_candidate_is_dropped_by_itself_and_the_rest_of_its_batch_is_published(self):

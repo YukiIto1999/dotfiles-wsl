@@ -102,7 +102,8 @@ ENTRIES = [
     *LEAKS,
 ]
 
-# 発言をすべて候補にする model の代わり。将来の場面は訂正と既存の記憶と同じ発言にだけ書き、他は空にする
+# 発言をすべて候補にする model の代わり。将来の場面は訂正と既存の記憶と同じ発言にだけ書き、他は空にする。
+# FAKE_OMP_BROKEN は最初の応答から順に置き換える結果で、null は結果を返さずに終えた model を表す
 FAKE_OMP = f"""\
 import json, os, re, sys
 material = sys.stdin.read()
@@ -110,6 +111,9 @@ with open(os.environ["FAKE_OMP_LOG"], "a", encoding="utf-8") as log:
     log.write(material + "\\n---\\n")
 if os.environ.get("FAKE_OMP_FAIL"):
     sys.exit("model unavailable")
+with open(os.environ["FAKE_OMP_LOG"], encoding="utf-8") as log:
+    asked = log.read().count("\\n---\\n")
+broken = json.loads(os.environ.get("FAKE_OMP_BROKEN", "[]"))
 situations = {{
     {CORRECTION!r}: {SITUATION!r},
     {EXISTING!r}: "作業報告を書くとき",
@@ -121,7 +125,11 @@ candidates = [
     {{"ref": ref, "kind": "correction", "situation": situations.get(text, ""), "content": text}}
     for ref, text in re.findall(r"^\\[(m\\d+)\\] (.*)$", material, re.MULTILINE)
 ]
-print(json.dumps(candidates, ensure_ascii=False))
+result = broken[asked - 1] if asked <= len(broken) else {{"candidates": candidates}}
+if result is None:
+    print("the run ended without a yield", file=sys.stderr)
+    sys.exit(4)
+print(json.dumps(result, ensure_ascii=False))
 """
 
 FAKE_MEMORY = """\
@@ -488,6 +496,45 @@ class HarvestTest(unittest.TestCase):
         self.run_harvest()
         self.assertEqual(self.cursor(), NOW.isoformat())
         self.assertEqual([save["source"] for save in self.calls("save")], [self.locator("u0000001")] * 2)
+
+    def test_an_unreadable_answer_is_asked_again_with_the_same_material(self):
+        candidate = {"ref": "m1", "kind": "correction", "situation": SITUATION, "content": CORRECTION}
+        unreadable = {
+            "結果のない応答": (None, "ended without a yield"),
+            "candidates を持たない結果": ([candidate], "exactly the array candidates"),
+            "object でない候補": ({"candidates": ["m1"]}, "a candidate that is not an object"),
+            "渡していない参照": ({"candidates": [{**candidate, "ref": "m99"}]}, "ref='m99'"),
+            "参照の配列": ({"candidates": [{**candidate, "ref": ["m1"]}]}, "ref=['m1']"),
+            "無い種類": ({"candidates": [{**candidate, "kind": "rule"}]}, "kind='rule'"),
+        }
+        for name, (result, reason) in unreadable.items():
+            with self.subTest(name):
+                for path in (self.omp_log, self.memory_log, self.state, self.backend_store):
+                    path.unlink(missing_ok=True)
+                self.environment({"FAKE_OMP_BROKEN": json.dumps([result, result])})
+                self.run_harvest()
+
+                self.assertEqual([save["source"] for save in self.calls("save")], [self.locator("u0000001")])
+                self.assertEqual(self.cursor(), NOW.isoformat())
+                asked = self.omp_log.read_text(encoding="utf-8").split("\n---\n")[:-1]
+                self.assertEqual(asked, asked[:1] * 3)
+                first, second = self.errors.getvalue().splitlines()
+                for reported in (str(self.project), "prompt.md (part 1/1)", "attempt 1 of 3", reason):
+                    self.assertIn(reported, first)
+                self.assertIn("attempt 2 of 3", second)
+
+    def test_a_project_whose_answers_stay_unreadable_fails_and_is_read_again_by_the_next_run(self):
+        self.environment({"FAKE_OMP_BROKEN": json.dumps([None, None, None])})
+        self.run_harvest(status=1)
+        self.assertIn(
+            f"{self.project}: prompt.md (part 1/1): no readable model output in 3 attempts", self.errors.getvalue()
+        )
+        self.assertNotEqual(self.cursor(), NOW.isoformat())
+        self.assertEqual(self.calls("save"), [])
+
+        self.run_harvest()
+        self.assertEqual([save["source"] for save in self.calls("save")], [self.locator("u0000001")])
+        self.assertEqual(self.cursor(), NOW.isoformat())
 
     def test_pending_is_not_reported_saved_until_status_confirms_it(self):
         self.environment({"FAKE_SAVE_PENDING": "1"})

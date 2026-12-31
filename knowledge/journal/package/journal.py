@@ -31,6 +31,8 @@ SYNTHESIS_CHARS = 60000
 MODEL_ATTEMPTS = 3
 MODEL_TIMEOUT_SECONDS = 900
 MODEL_SHUTDOWN_SECONDS = 60
+# --output-schema の結果を得られずに終わった omp の終了 status
+MODEL_NO_RESULT = 4
 DIAGNOSTIC_CHARS = 500
 FORMAT_MARKER = "<!-- agent-journal: technical-insights-v1 -->"
 NO_INSIGHTS = "この期間の記録から、根拠を引用できる技術的な知見は抽出されなかった。"
@@ -43,9 +45,7 @@ STATUS_LABELS = {
     "hypothesis": "仮説（記録にある根拠からの推測）",
 }
 INSIGHT_TEXTS = ("title", "finding", "explanation", "application", "caveats")
-INSIGHT_KEYS = {*INSIGHT_TEXTS, "status", "evidence"}
 INJECTED = re.compile(r"<(project_memory|system-reminder|task-notification)\b[^>]*>.*?</\1\s*>", re.DOTALL | re.IGNORECASE)
-FENCED_JSON = re.compile(r"\A```[A-Za-z]*[ \t]*\n(.*)\n```\Z", re.DOTALL)
 HEADING_LINE = re.compile(r"(?m)^( {0,3})#")
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
 BACKTICK_RUN = re.compile(r"`+")
@@ -63,6 +63,31 @@ class Ground(NamedTuple):
 
 
 Grounds = dict[str, list[Ground]]
+
+
+def closed(**properties: dict[str, Any]) -> dict[str, Any]:
+    """挙げた key をすべて持ち、他の key を持たない object の JSON Schema"""
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+class Question(NamedTuple):
+    """model への一つの問い。答えは key の配列だけを持つ object で、要素の形は item の JSON Schema が決める"""
+
+    prompt: Path
+    key: str
+    item: dict[str, Any]
+
+
+TEXT = {"type": "string"}
+CITATION = closed(source=TEXT, quote=TEXT)
+INSIGHT = closed(
+    **dict.fromkeys(INSIGHT_TEXTS, TEXT),
+    status={"enum": list(STATUS_LABELS)},
+    evidence={"type": "array", "items": CITATION},
+)
+EXTRACT = Question(PROMPTS / "extract.md", "insights", INSIGHT)
+ARRANGE = Question(PROMPTS / "arrange.md", "subjects", {"type": "array", "items": {"type": "integer"}})
+SYNTHESIZE = Question(PROMPTS / "synthesize.md", "insights", INSIGHT)
 
 
 class JournalError(Exception):
@@ -320,7 +345,7 @@ def model_diagnostic(stderr: str) -> str:
     return detail if len(detail) <= DIAGNOSTIC_CHARS else "…" + detail[-DIAGNOSTIC_CHARS:]
 
 
-def summarize(options: argparse.Namespace, prompt: Path, material: str) -> str:
+def summarize(options: argparse.Namespace, question: Question, material: str) -> list[Any]:
     # cwd を Git の外に置く。project memory の hook が動いても想起先の project を決められず、記憶を model の入力へ混ぜない。
     # 一時 directory の場所は TMPDIR で変わるため、work tree の中なら model を呼ばずに止める
     with tempfile.TemporaryDirectory(prefix="agent-journal-") as workdir:
@@ -333,7 +358,10 @@ def summarize(options: argparse.Namespace, prompt: Path, material: str) -> str:
                 "--no-tools", "--no-lsp", "--no-title", "--no-context-files",
                 "--model", options.model, "--thinking", options.thinking,
                 "--max-time", str(MODEL_TIMEOUT_SECONDS - MODEL_SHUTDOWN_SECONDS),
-                "--system-prompt", str(prompt),
+                "--output-schema", dump(closed(**{question.key: {"type": "array", "items": question.item}})),
+                # strict では要素 1 件の不正で応答の全体を失う
+                "--output-schema-mode", "permissive",
+                "--system-prompt", str(question.prompt),
             ],
             timeout=MODEL_TIMEOUT_SECONDS,
             input=material,
@@ -341,12 +369,16 @@ def summarize(options: argparse.Namespace, prompt: Path, material: str) -> str:
             text=True,
             cwd=workdir,
         )
+    if result.returncode == MODEL_NO_RESULT:
+        raise UnreadableOutput(f"{question.prompt.name}: the model returned no result: {model_diagnostic(result.stderr)}")
     if result.returncode != 0:
-        raise JournalError(f"{prompt.name}: the model failed with exit {result.returncode}: {model_diagnostic(result.stderr)}")
-    summary = result.stdout.strip()
-    if not summary:
-        raise UnreadableOutput(f"{prompt.name}: the model returned no output: {model_diagnostic(result.stderr)}")
-    return summary
+        raise JournalError(
+            f"{question.prompt.name}: the model failed with exit {result.returncode}: {model_diagnostic(result.stderr)}"
+        )
+    answer = json.loads(result.stdout)
+    if not isinstance(answer, dict) or set(answer) != {question.key} or not isinstance(answer[question.key], list):
+        raise UnreadableOutput(f"{question.prompt.name}: the result is not an object with exactly the array {question.key}")
+    return answer[question.key]
 
 
 def chunks(lines: list[str]) -> list[str]:
@@ -480,33 +512,21 @@ def extraction_material(session: Session, number: int, total: int, records: list
     return "\n".join(dump(item) for item in [header, *records]) + "\n"
 
 
-def parse_reply(output: str, key: str) -> list[Any]:
-    text = output.strip()
-    fenced = FENCED_JSON.match(text)
-    if fenced:
-        text = fenced.group(1)
-    try:
-        data = json.loads(text)
-    except ValueError as error:
-        # error は位置と文法の種類だけを持つ。全長と並べれば、途中で切れた応答と文法の誤りを見分けられる
-        raise UnreadableOutput(f"the model output is not JSON: {error} of {len(text)} characters") from None
-    if not isinstance(data, dict) or set(data) != {key} or not isinstance(data[key], list):
-        raise UnreadableOutput(f"the model output is not an object with exactly the array {key}")
-    return data[key]
-
-
-def answer(options: argparse.Namespace, day: date, prompt: Path, material: str, origin: str, key: str) -> list[Any]:
-    """読める応答の配列。読めない応答だけ同じ入力を渡し直し、model が動かない失敗（認証、利用枠、期限）はそのまま伝える"""
+def readable(
+    options: argparse.Namespace, question: Question, material: str, heading: str, origin: str,
+    read: Callable[[list[Any]], list[Any]] = list,
+) -> list[Any]:
+    """read が読めた答え。読めない答えだけ同じ入力を渡し直し、model が動かない失敗（認証、利用枠、期限）はそのまま伝える"""
     for attempt in range(1, MODEL_ATTEMPTS + 1):
         try:
-            return parse_reply(summarize(options, prompt, material), key)
+            return read(summarize(options, question, material))
         except UnreadableOutput as error:
-            print(f"dotfiles-agent-journal: {day}: {origin}: attempt {attempt} of {MODEL_ATTEMPTS}: {error}", file=sys.stderr)
+            print(f"{heading}: {origin}: attempt {attempt} of {MODEL_ATTEMPTS}: {error}", file=sys.stderr)
     raise JournalError(f"{origin}: no readable model output in {MODEL_ATTEMPTS} attempts")
 
 
 def cite(item: Any, grounds: Grounds, supported_only: bool) -> Citation:
-    if not isinstance(item, dict) or set(item) != {"source", "quote"}:
+    if not isinstance(item, dict) or item.keys() != CITATION["properties"].keys():
         raise Rejected("an evidence item does not have exactly source and quote")
     source, quote = item["source"], item["quote"]
     if not isinstance(source, str) or not isinstance(quote, str):
@@ -523,8 +543,8 @@ def cite(item: Any, grounds: Grounds, supported_only: bool) -> Citation:
 
 
 def insight_of(item: Any, grounds: Grounds) -> Insight:
-    if not isinstance(item, dict) or set(item) != INSIGHT_KEYS:
-        raise Rejected(f"an insight does not have exactly the keys {sorted(INSIGHT_KEYS)}")
+    if not isinstance(item, dict) or item.keys() != INSIGHT["properties"].keys():
+        raise Rejected(f"an insight does not have exactly the keys {sorted(INSIGHT['properties'])}")
     texts = {}
     for key in INSIGHT_TEXTS:
         value = item[key]
@@ -550,9 +570,9 @@ def insight_of(item: Any, grounds: Grounds) -> Insight:
 
 
 def ask(
-    options: argparse.Namespace, day: date, prompt: Path, material: str, grounds: Grounds, origin: str, kind: str
+    options: argparse.Namespace, day: date, question: Question, material: str, grounds: Grounds, origin: str, kind: str
 ) -> tuple[list[Insight], int]:
-    items = answer(options, day, prompt, material, origin, "insights")
+    items = readable(options, question, material, f"dotfiles-agent-journal: {day}", origin)
     # 応答全体が読めるなら、不正は候補や記事の 1 件に閉じる。その 1 件だけを捨てて残りを採用する
     kept: list[Insight] = []
     reasons: list[str] = []
@@ -577,9 +597,7 @@ def extract(options: argparse.Namespace, day: date, sessions: list[Session]) -> 
         for number, records in enumerate(groups, start=1):
             origin = f"extract.md (session {session.id} batch {number}/{len(groups)})"
             material = extraction_material(session, number, len(groups), records)
-            kept, rejected = ask(
-                options, day, PROMPTS / "extract.md", material, grounds_of(records), origin, "insight candidates"
-            )
+            kept, rejected = ask(options, day, EXTRACT, material, grounds_of(records), origin, "insight candidates")
             found += kept
             dropped += rejected
     return found, dropped
@@ -607,7 +625,7 @@ def arrange(options: argparse.Namespace, day: date, insights: list[Insight]) -> 
     ])
     left = dict(enumerate(insights))
     subjects: dict[int, list[Insight]] = {}
-    for numbers in answer(options, day, PROMPTS / "arrange.md", material, "arrange.md", "subjects"):
+    for numbers in readable(options, ARRANGE, material, f"dotfiles-agent-journal: {day}", "arrange.md"):
         members = sorted({number for number in numbers if type(number) is int and number in left}) if isinstance(numbers, list) else []
         if members:
             subjects[members[0]] = [left.pop(number) for number in members]
@@ -641,7 +659,7 @@ def merge(options: argparse.Namespace, day: date, insights: list[Insight]) -> tu
         for citation in insight.evidence:
             grounds.setdefault(citation.source, []).append(Ground(citation.quote, citation.current, insight.status == "supported"))
     material = listing("insights", [synthesis_item(insight) for insight in insights])
-    return ask(options, day, PROMPTS / "synthesize.md", material, grounds, "synthesize.md", "articles")
+    return ask(options, day, SYNTHESIZE, material, grounds, "synthesize.md", "articles")
 
 
 def synthesize(options: argparse.Namespace, day: date, insights: list[Insight]) -> tuple[list[Insight], int]:

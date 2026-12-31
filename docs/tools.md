@@ -80,7 +80,7 @@ heavy-run analysis -- <command>
 - 入口が `heavy-run accept` を呼ぶなら、外から `verify` で包まない。内側の受入が作業用コピーと再利用を省いてしまう。並列度が合否に影響するなら、`--` の後のコマンドの引数に含める。環境から引き継いだ値は再利用の判定に入らない。
 - [このリポジトリの検査](../CONTRIBUTING.md#検証)では、`heavy-run verify --memory 5` で Nix の評価側を囲む。`nix-daemon` が `user-workload.slice` で行うビルドはこの上限の外にある。`nix flake check --keep-going --max-jobs 1 --cores 1` で、今回のローカルビルドを同時に一つまでとし、各ビルダーに `NIX_BUILD_CORES=1` を渡す。これを使わないビルダーや別の呼び出しの並列度は変わらない。
 - 優先度は slice と scope の重みで分ける。`nice` が効くのは同じ cgroup の中の process どうしだけ。
-- 走行はすぐ始める。load average は CPU を空いたときだけ使う分析の process も数えるので、混み具合の目安にならない。並んだ走行が CPU を取り合って時間に依存するテストが落ちたら、そのテストの欠陥として直す（錠と空きの待ちを置かない理由は[設計](design.md#持たないもの)）。
+- 走行はすぐ始める。load average は CPU を空いたときだけ使う分析の process も数えるので、混み具合の目安にならない。並んだ走行が CPU を取り合って時間に依存するテストが落ちたら、そのテストの欠陥として直す（錠と空きの待ちを置かない理由は[設計](design.md#検証)）。
 - scope の中の process は呼んだ shell の子のままなので、omp の bash の job や service を止めると、scope の中まで止まる。
 
 ### 分析

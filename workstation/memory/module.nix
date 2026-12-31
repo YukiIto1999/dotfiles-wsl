@@ -52,6 +52,7 @@ let
     text = ''
       [Scope]
       ManagedOOMPreference=avoid
+      OOMPolicy=continue
     '';
   };
   percent = value: "${toString value}%";
@@ -222,6 +223,7 @@ in
 
     # 2026-12-14 に app.slice の圧迫で oomd が Orca の daemon を選び、全端末が止まった。
     # 端末を別プロセスが持つ構成でも、起動ごとに変わる scope 名の接頭辞で両者を後回しにする。
+    # 子の一つが kernel の OOM で殺されたときも、systemd の既定（stop）のように両者ごとは止めない
     systemd.user.units."orca-daemon-.scope" = orcaScope;
     systemd.user.units."orca-terminal-host-.scope" = orcaScope;
 

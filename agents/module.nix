@@ -214,6 +214,11 @@ let
     # command の一覧が毎回の要求から消え、最初の要求が約 19.5k token 減る（2026-12-16 の実測、opus）。
     # eval を持たない subagent には従来どおり command で出る
     mcp.evalNamespaces = true;
+    # eval の Python は、許した名前の環境変数だけを引き継ぐ。道具の置き場所を渡さないと、そこから起動した dotnet や cargo が
+    # ~/.nuget/packages や ~/.cargo を作り直す
+    eval.envPassthrough.names =
+      builtins.attrNames
+        config.home-manager.users.${ws.username}.systemd.user.sessionVariables;
     # subagent の最初の文脈には、許した MCP server の道具の定義がすべて載る。役割で使う server に絞る
     # （2026-12 の呼出しは github の二つ目と三つ目と memlab が 0 回で、その定義だけで約 4.9k token）
     task.agentMcp = {

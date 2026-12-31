@@ -81,7 +81,7 @@ heavy-run analysis -- <command>
 - [このリポジトリの検査](../CONTRIBUTING.md#検証)では、`heavy-run verify --memory 5` で Nix の評価側を囲む。`nix-daemon` が `user-workload.slice` で行うビルドはこの上限の外にある。`nix flake check --keep-going --max-jobs 1 --cores 1` で、今回のローカルビルドを同時に一つまでとし、各ビルダーに `NIX_BUILD_CORES=1` を渡す。これを使わないビルダーや別の呼び出しの並列度は変わらない。
 - 優先度は slice と scope の重みで分ける。`nice` が効くのは同じ cgroup の中の process どうしだけ。
 - 走行はすぐ始める。load average は CPU を空いたときだけ使う分析の process も数えるので、混み具合の目安にならない。並んだ走行が CPU を取り合って時間に依存するテストが落ちたら、そのテストの欠陥として直す（錠と空きの待ちを置かない理由は[設計](design.md#検証)）。
-- scope の中の process は呼んだ shell の子のままなので、omp の bash の job や service を止めると、scope の中まで止まる。
+- scope の中の process は呼んだ shell の子のままなので、omp の bash の job や service を止めると、scope の中まで止まる。omp が落ちたときは process が残っても、ファイルを書き込みで開く操作がすべて `Function not implemented` で失敗する（omp の bash が子に付ける seccomp の監視が消えるため）。数時間かかる受入は、下の「分析」の unit と同じ形で `--slice=agents.slice` に置き、その中から `heavy-run` を呼ぶ。
 
 ### 分析
 

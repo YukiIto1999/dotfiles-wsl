@@ -88,7 +88,8 @@ else
     scope="heavy-run-$(cat /proc/sys/kernel/random/uuid).scope"
     properties+=(--unit="$scope")
   fi
-  run=(systemd-run --user --scope --quiet --collect "${properties[@]}" -- env HEAVY_RUN_SCOPE="$kind" HEAVY_RUN_OWNER="$owner" choom -n 500 -- "$@")
+  # systemd-run は既定で command の中の ${名前} を自分の環境で置き換え、渡された shell の変数や ${PIPESTATUS[0]} を空にする
+  run=(systemd-run --user --scope --quiet --collect --expand-environment=no "${properties[@]}" -- env HEAVY_RUN_SCOPE="$kind" HEAVY_RUN_OWNER="$owner" choom -n 500 -- "$@")
 fi
 
 # 入れ子の受入は外側が取り出した clone の中で走っているので、そのまま実行する

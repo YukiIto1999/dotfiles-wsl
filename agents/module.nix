@@ -361,6 +361,7 @@ let
   # 2026-12-13 に oomd は agents.slice の pressure で、pgscan が最も多かった 1 GiB の session の scope を会話ごと止めた。
   # 子の一つが kernel の OOM で殺されると、systemd の既定（OOMPolicy=stop）は scope の残りも止める。
   # 2026-12-31 に、session の中で走った 8.1 GiB のテストが agents.slice の上限で殺され、会話も止まった。
+  # systemd-run は既定で引数の中の ${名前} を自分の環境で置き換える。依頼文や command を届いたまま渡すため、置き換えさせない。
   # user manager に届かないときも起動は拒まない
   sliceWrapper =
     {
@@ -374,7 +375,7 @@ let
         ${environment}
         if ${systemd}/bin/systemctl --user show --property=Version >/dev/null 2>&1; then
           exec ${systemd}/bin/systemd-run --user --scope --quiet --collect --slice=agents.slice \
-            -p ManagedOOMPreference=avoid -p OOMPolicy=continue \
+            --expand-environment=no -p ManagedOOMPreference=avoid -p OOMPolicy=continue \
             --unit="${name}-$$-$RANDOM.scope" -- ${executable} "$@"
         fi
         echo "${name}: systemd user manager is unreachable; starting outside agents.slice" >&2

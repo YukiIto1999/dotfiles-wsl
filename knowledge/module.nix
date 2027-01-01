@@ -54,7 +54,7 @@ let
         inherit name;
         text = ''
           exec ${config.systemd.package}/bin/systemd-run --user --wait --pipe --collect --quiet \
-            --slice=agents.slice --unit="${name}-manual-$$" \
+            --expand-environment=no --slice=agents.slice --unit="${name}-manual-$$" \
             --property=RuntimeMaxSec=${toString limitSeconds} \
             ${lib.concatMapStrings (value: "--setenv=${value} ") environment}-- ${run} "$@"
         '';

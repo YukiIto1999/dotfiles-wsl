@@ -5,6 +5,8 @@ const MEMORY_HARNESS = "omp";
 // 想起は最初の依頼の応答を待たせる。Hindsight の rerank は CPU の負荷で遅れ、load 27 では 15〜26 秒かかったため、
 // 8 秒で諦めて警告だけを出し、依頼の処理を先に進める（2026-11-26 の実測）
 const RECALL_TIMEOUT_MS = 8_000;
+// session の project の本体の場所を残す entry。読み手は knowledge/journal/package/journal.py の read_session
+const REPOSITORY_ENTRY = "project-memory-repository";
 
 type Recalled = { context: string } | { warning: string };
 
@@ -67,6 +69,22 @@ async function runRecall(payload: { session_id: string; cwd: string; prompt: str
   }
 }
 
+/**
+ * cwd の project の本体（main worktree）の場所
+ *
+ * linked worktree は取り込んだ後に消えるが、日誌と収穫が session を読むのは翌朝になる。消えない本体の場所を session の記録へ
+ * 残し、読む側はそれで記憶の project を決める
+ * @returns Git の管理下でなければ undefined
+ */
+async function repositoryOf(cwd: string): Promise<string | undefined> {
+  const git = Bun.spawn(["git", "-C", cwd, "worktree", "list", "--porcelain", "-z"], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const [listed, code] = await Promise.all([new Response(git.stdout).text(), git.exited]);
+  return code === 0 ? listed.slice("worktree ".length, listed.indexOf("\0")) : undefined;
+}
+
 export default function projectMemory(pi: ExtensionAPI): void {
   // 想起は session ごとに、run を始めた最初の依頼の一回だけ。後の依頼、継続、停止 hook の再投入は注入済みの文脈を会話に持つ。
   // 失敗した想起も繰り返さない。依頼のたびの数秒の待ちが利益を上回るため
@@ -78,6 +96,8 @@ export default function projectMemory(pi: ExtensionAPI): void {
     const sessionId = ctx.sessionManager.getSessionId();
     if (recalled.has(sessionId)) return;
     recalled.add(sessionId);
+    const repository = await repositoryOf(ctx.cwd);
+    if (repository) pi.appendEntry(REPOSITORY_ENTRY, { repository });
     const outcome = await runRecall({ session_id: sessionId, cwd: ctx.cwd, prompt: event.prompt });
     if ("warning" in outcome) {
       warn(pi, ctx, outcome.warning);

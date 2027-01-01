@@ -623,6 +623,19 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(len(self.memory_documents()), 1)
         self.assertEqual(self.memory_queue(), {"queue": [], "pending": []})
 
+    def test_an_article_of_a_removed_worktree_is_saved_into_the_repository_its_session_recorded(self):
+        write_session(self.sessions, "--tmp--", SESSION_B, self.workspace / "removed-worktree", "別の作業", [
+            {
+                "type": "custom", "id": "b0000000", "timestamp": "2026-09-23T13:59:59Z",
+                "customType": "project-memory-repository", "data": {"repository": str(self.project)},
+            },
+            user("b0000001", "2026-09-23T23:00:00", B_REQUEST[1]),
+        ])
+        elsewhere = insight("消えた作業木の知見", B_REQUEST)
+        self.edited([*self.route(A_BOUNDARY[1], {"insights": []}), *self.route(B_REQUEST[1], {"insights": [elsewhere]})], [elsewhere])
+
+        self.assertEqual([request["cwd"] for request in self.memory_calls("save")], [str(self.project)])
+
     def test_an_article_of_a_session_outside_any_git_project_is_not_saved(self):
         elsewhere = insight("別の作業の知見", B_REQUEST)
         self.edited(

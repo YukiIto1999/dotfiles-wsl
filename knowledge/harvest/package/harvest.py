@@ -139,7 +139,7 @@ def messages_of(sessions: list[Session], stored: set[str]) -> list[Message]:
             text = INJECTED.sub("", prompt.text).strip()
             if text and source not in stored:
                 # 切り落とす後半の資格情報を判定できないためここでの clip は不可
-                found.append(Message(source, session.cwd, text))
+                found.append(Message(source, session.project, text))
     return found
 
 
@@ -177,7 +177,7 @@ def receipt_of(value: dict, message: Message) -> dict:
 
 
 def harvest_project(options: argparse.Namespace, sessions: list[Session], state: dict) -> None:
-    cwd = sessions[0].cwd
+    cwd = sessions[0].project
     existing = curated(options, cwd)
     # 保存済みの発言は送り直さない。失敗した実行を繰り返しても同じ発言から記憶を二つ作らない
     stored = {item["source"] for item in existing if isinstance(item.get("source"), str)}
@@ -249,11 +249,11 @@ def harvest(options: argparse.Namespace, state: dict, since: datetime, until: da
         if not session.prompts:
             continue
         try:
-            bank = memory(options, "project", None, session.cwd).get("bank_id")
+            bank = memory(options, "project", None, session.project).get("bank_id")
         except MemoryCommandError as error:
             if error.code != "invalid_input":
                 raise
-            print(f"skipped: {session.path}: {session.cwd} は Git の project ではない")
+            print(f"skipped: {session.path}: {session.project} は Git の project ではない")
             continue
         if not isinstance(bank, str):
             raise HarvestError("dotfiles-memory project did not print a bank")
@@ -263,7 +263,7 @@ def harvest(options: argparse.Namespace, state: dict, since: datetime, until: da
         try:
             harvest_project(options, sessions, state)
         except (HarvestError, JournalError) as error:
-            print(f"{PROG}: {sessions[0].cwd}: {error}", file=sys.stderr)
+            print(f"{PROG}: {sessions[0].project}: {error}", file=sys.stderr)
             failures += 1
         # 送った保存の receipt は失敗した実行でも残し、次の実行で確かめる
         store_state(options.state_file, state)

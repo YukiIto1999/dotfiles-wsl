@@ -204,8 +204,8 @@
           cp ${./agents/bash-interceptor.test.ts} bash-interceptor.test.ts
           OMP_MANAGED_CONFIG=${ompManagedConfig} bun test ./bash-interceptor.test.ts
         '';
-        # OMP が読む hook を bun で動かし、想起が session の最初の依頼だけで起き、失敗が停止しないことを確かめる
-        memory-hook = runCheck "memory-hook" [ pkgs.bun ] ''
+        # OMP が読む hook を bun で動かし、最初の依頼だけで想起と project の記録が起き、想起の失敗が依頼を止めないことを確かめる
+        memory-hook = runCheck "memory-hook" [ pkgs.bun pkgs.git ] ''
           cp -r --no-preserve=mode ${./knowledge/memory} hook
           cd hook
           bun test ./project-memory.test.ts

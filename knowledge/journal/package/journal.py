@@ -54,6 +54,8 @@ MEMORY_TIMEOUT_SECONDS = 120
 TERMINAL_MEMORY_FAILURES = ("invalid_input", "not_found", "not_verified", "retain_failed")
 # 日誌の記事が記憶に入るときの種類。記録から得た、他の場面でも使える技術的な知見
 JOURNAL_MEMORY_KIND = "pattern"
+# session の project の本体の場所を残す entry。書き手は knowledge/memory/project-memory.ts
+REPOSITORY_ENTRY = "project-memory-repository"
 
 
 class Ground(NamedTuple):
@@ -145,6 +147,8 @@ class Session:
     last: datetime
     evidence: list[Evidence] = field(default_factory=list)
     prompts: list[Prompt] = field(default_factory=list)
+    # 記憶の project を決める directory。linked worktree の cwd は読む前に消えるため、記録があれば本体の場所
+    project: str = ""
 
 
 @dataclass
@@ -248,6 +252,7 @@ def read_session(path: Path, start: datetime, end: datetime, context_chars: int 
     header: dict | None = None
     session_id = path.stem
     title = ""
+    repository = ""
     session: Session | None = None
     active = False
     before: deque[Evidence] = deque()
@@ -268,6 +273,9 @@ def read_session(path: Path, start: datetime, end: datetime, context_chars: int 
                 header = entry
                 session_id = str(entry.get("id") or path.stem)
                 title = title or str(entry.get("title") or "")
+                continue
+            if kind == "custom" and entry.get("customType") == REPOSITORY_ENTRY:
+                repository = entry["data"]["repository"]
                 continue
             if kind != "message" or header is None:
                 continue
@@ -305,6 +313,7 @@ def read_session(path: Path, start: datetime, end: datetime, context_chars: int 
     if session is None or not active:
         return None
     session.title = title
+    session.project = repository or session.cwd
     if context_chars > 0:
         session.evidence[:0] = background_tail(list(before), context_chars)
     return session
@@ -787,7 +796,7 @@ def memory_requests(relative: str, articles: list[Insight], sessions: list[Sessi
         lines.append("根拠: " + ", ".join(dict.fromkeys(locators)))
         locator = f"agent-journal:{relative}#{number}"
         requests.append({
-            "cwd": home.cwd,
+            "cwd": home.project,
             "content": "\n".join(lines),
             "source": locator,
             "scope": "project",

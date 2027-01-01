@@ -405,6 +405,23 @@ class HarvestTest(unittest.TestCase):
             self.assertNotIn(excluded, material)
         self.assertEqual(self.cursor(), NOW.isoformat())
 
+    def test_a_session_of_a_removed_worktree_is_harvested_into_the_repository_it_recorded(self):
+        entry = {
+            "type": "custom",
+            "id": "r0000001",
+            "timestamp": stamp("2026-09-29T09:59:59"),
+            "customType": "project-memory-repository",
+            "data": {"repository": str(self.project)},
+        }
+        self.write_session([entry, *ENTRIES], cwd=self.workspace / "removed-worktree")
+
+        self.run_harvest()
+
+        self.assertEqual(
+            [(save["cwd"], save["source"]) for save in self.calls("save")], [(str(self.project), self.locator("u0000001"))]
+        )
+        self.assertIn(f"project: {self.project}\n", self.omp_log.read_text(encoding="utf-8"))
+
     def test_a_message_with_a_credential_never_reaches_the_model_even_beyond_the_clip_limit(self):
         output = self.run_harvest()
 

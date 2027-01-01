@@ -113,8 +113,8 @@ WSL は NAT モードで動かす。
 ## 仮想 disk と page file
 
 - WSL の root（`ext4.vhdx`）は D: の QLC の SATA SSD（1 TB）にあり、C: は NVMe の SSD（512 GB）である。root の ext4 は discard なしで mount し、消した領域は保守の時間に回収する（[運用](operations.md#仮想-disk-の容量回収)）。
-- root の disk は、一度に渡す要求を 8 件に絞り、残りを kernel の BFQ に並べ替えさせる（`workstation/storage/module.nix`）。WSL の kernel は書き込みの量を絞る仕組み（WBT）を持たず、仮想 disk は要求を 1,900 件まで受け取るので、build や DB の書き込みが溜まると、後から来た読みがその全部を待つ。2026-12-31 には書き込み約 1,060 件の後ろで読みが平均 25.8 秒待っていた。同じ書き込みの負荷をかけた計測で、4 KiB の読みの p90 は 3.8〜4.0 秒から 0.12〜0.15 秒になり、書き込みの速さは変わらなかった。代わりに、空いた disk での並列 32 の乱読は毎秒約 11,700 回から 4,300〜5,600 回に減る。root を NVMe に移したら要らない。
-- 仮想 disk は回転する disk と名乗るので、kernel は先読みを 8 MiB にする。同じ unit で SSD の既定の 128 KiB へ戻す。cache に無い rustc を起動する計測（他の作業が動く中で 3 回ずつ）で、disk から読む量は約 340 MB から 176 MB に、時間は 6.3 秒以上から 2.8〜5.3 秒になった。
+- root の disk は、一度に渡す要求を 8 件に絞り、残りを kernel の BFQ に並べ替えさせる（`workstation/storage/module.nix`）。WSL の kernel は書き込みの量を絞る仕組み（WBT）を持たず、仮想 disk は要求を 1,900 件まで受け取るので、build や DB の書き込みが溜まると、後から来た読みがその全部を待つ。代わりに、空いた disk での並列の乱読は遅くなる。root を NVMe に移したら要らない。
+- 仮想 disk は回転する disk と名乗るので、kernel は先読みを 8 MiB にする。プログラムの起動のように飛び飛びに読む処理では、使わない分まで読んで遅くなるので、同じ unit で SSD の既定の 128 KiB へ戻す。
 - Windows の page file は C: に置く。自動管理の Windows は D: を選んでいて、Windows の paging（WSL の VM の memory の追い出しを含む）が VHDX と同じ disk で WSL の I/O と競合していた。2026-11-28 に C: のシステム管理サイズへ移した。
 
 ## 記憶と知識

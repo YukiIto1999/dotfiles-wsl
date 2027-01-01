@@ -115,6 +115,7 @@ WSL は NAT モードで動かす。
 - WSL の root（`ext4.vhdx`）は D: の QLC の SATA SSD（1 TB）にあり、C: は NVMe の SSD（512 GB）である。root の ext4 は discard なしで mount し、消した領域は保守の時間に回収する（[運用](operations.md#仮想-disk-の容量回収)）。
 - root の disk は、一度に渡す要求を 8 件に絞り、残りを kernel の BFQ に並べ替えさせる（`workstation/storage/module.nix`）。WSL の kernel は書き込みの量を絞る仕組み（WBT）を持たず、仮想 disk は要求を 1,900 件まで受け取るので、build や DB の書き込みが溜まると、後から来た読みがその全部を待つ。代わりに、空いた disk での並列の乱読は遅くなる。root を NVMe に移したら要らない。
 - 仮想 disk は回転する disk と名乗るので、kernel は先読みを 8 MiB にする。プログラムの起動のように飛び飛びに読む処理では、使わない分まで読んで遅くなるので、同じ unit で SSD の既定の 128 KiB へ戻す。
+- この unit は、変える前の値を控えてから書き、止まったときと起動に失敗したときに戻す。起動した後にほかから変えられた設定は、そのまま残す。
 - Windows の page file は C: に置く。自動管理の Windows は D: を選んでいて、Windows の paging（WSL の VM の memory の追い出しを含む）が VHDX と同じ disk で WSL の I/O と競合していた。2026-11-28 に C: のシステム管理サイズへ移した。
 
 ## 記憶と知識

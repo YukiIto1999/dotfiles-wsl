@@ -144,6 +144,8 @@
             workstation/wsl/impl/smoke-windows.sh \
             workstation/rebuild/rebuild.sh \
             workstation/doctor/doctor.sh \
+            workstation/storage/impl/disk-queue.sh \
+            workstation/storage/fixture.sh \
             toolchain/git/assets/hooks/* \
             toolchain/git/assets/credential-token-file \
             toolchain/git/fixtures/hooks.sh \
@@ -199,6 +201,12 @@
         memory-runtime =
           runCheck "memory-runtime" [ pkgs.git ]
             "${memoryRuntime.python}/bin/python ${./knowledge/memory/runtime_test.py} ${./knowledge/memory/package}";
+        # 実機の disk に触れず、/sys の代わりの一時 directory で適用と復元を確かめる
+        disk-queue = runCheck "disk-queue" [ ] ''
+          DISK_QUEUE=${
+            lib.getExe (pkgs.callPackage ./workstation/storage/package.nix { })
+          } bash ${./workstation/storage/fixture.sh}
+        '';
         # 配備する bash の承認の pattern が、止める command を止め、自分の process とファイルに絞った command を通す
         bash-interceptor = runCheck "bash-interceptor" [ pkgs.bun ] ''
           cp ${./agents/bash-interceptor.test.ts} bash-interceptor.test.ts

@@ -10,15 +10,13 @@ let
   # WSL の kernel は書き込みの量を絞る WBT を持たず、仮想 disk は要求を 1,900 件まで一度に受け取る。
   # 溜まった書き込みの後ろに読みが並ぶため、受け取る件数を絞って残りを kernel に置き、BFQ に読みを先に選ばせる。
   # 仮想 disk は回転する disk と名乗って先読みが 8 MiB になるため、SSD の既定の 128 KiB へ戻す
-  diskQueue = pkgs.writeShellScript "dotfiles-disk-queue" ''
+  diskQueue = pkgs.callPackage ./package.nix { };
+  applyDiskQueue = pkgs.writeShellScript "dotfiles-disk-queue-apply" ''
     set -euo pipefail
 
     ${lib.getExe' pkgs.kmod "modprobe"} bfq
     disk=$(${lib.getExe' pkgs.util-linux "findmnt"} --noheadings --raw --output SOURCE /)
-    block=/sys/class/block/''${disk##*/}
-    echo 8 >"$block/device/queue_depth"
-    echo bfq >"$block/queue/scheduler"
-    echo 128 >"$block/queue/read_ahead_kb"
+    exec ${lib.getExe diskQueue} apply "/sys/class/block/''${disk##*/}"
   '';
 in
 {
@@ -61,7 +59,10 @@ in
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      ExecStart = diskQueue;
+      RuntimeDirectory = "dotfiles-disk-queue";
+      ExecStart = applyDiskQueue;
+      # 停止だけでなく ExecStart の失敗でも走るので、途中まで変えた値も戻る
+      ExecStopPost = "${lib.getExe diskQueue} restore";
     };
   };
 

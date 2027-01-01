@@ -6,3 +6,4 @@
 /toolchain/package/semgrep.nix judge
 /workstation/bootstrap/roles-test.nix judge
 /workstation/migration/package.nix judge
+/workstation/storage/fixture.sh judge

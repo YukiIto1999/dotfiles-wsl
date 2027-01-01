@@ -171,15 +171,14 @@
           assert !(publicConfig.virtualisation.oci-containers.containers ? hindsight);
           assert !(publicConfig.dotfiles.agents.mcpServers ? memory);
           assert hostConfig.virtualisation.oci-containers.containers ? hindsight;
-          runCheck "bootstrap"
-            [
-              pkgs.git
-              pkgs.python3
-            ]
-            ''
-              python3 -B ${./workstation/bootstrap}/repositories_test.py
-              python3 -B ${./workstation/bootstrap}/bootstrap_test.py ${bootstrap.plans}
-            '';
+          runCheck "bootstrap" [
+            pkgs.git
+            pkgs.python3
+          ] "python3 -B ${./workstation/bootstrap}/bootstrap_test.py ${bootstrap.plans}";
+        repositories = runCheck "repositories" [
+          pkgs.git
+          pkgs.python3
+        ] "python3 -B ${./workstation/bootstrap}/repositories_test.py";
         doctor = runCheck "doctor" [ pkgs.python3 ] ''
           python3 -IB -m unittest discover -s ${./workstation/doctor} -p '*_test.py'
         '';

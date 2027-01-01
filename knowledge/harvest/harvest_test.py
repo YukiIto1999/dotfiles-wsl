@@ -276,6 +276,9 @@ class HarvestTest(unittest.TestCase):
             "FAKE_MEMORY_STORE": str(self.backend_store),
             "MEMORY_BINARY": str(MEMORY_BINARY),
         })
+        wait = mock.patch.object(journal, "MEMORY_RETRY_SECONDS", 0)
+        wait.start()
+        self.addCleanup(wait.stop)
 
     def environment(self, values: dict) -> None:
         for key, value in values.items():

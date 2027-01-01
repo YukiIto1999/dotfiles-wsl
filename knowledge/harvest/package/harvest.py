@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from journal import (
+    MEMORY_RETRIES,
     TERMINAL_MEMORY_FAILURES,
     TEXT,
     JournalError,
@@ -279,6 +280,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--omp", required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--thinking", required=True)
+    parser.set_defaults(memory_retries=MEMORY_RETRIES)
     return parser.parse_args(argv)
 
 

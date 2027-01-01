@@ -175,7 +175,7 @@ sparse VHD（`wsl.exe --manage <distro> --set-sparse true`）は使わない。W
 - **記憶が返らない・保存できない**: `curl http://127.0.0.1:3111/health` と `systemctl status docker-hindsight.service`。保存は Hindsight 自身の LLM 抽出を通るため、その provider の利用枠が尽きると `retain_failed` になる。
 - **project の定時の照合が失敗する**: `journalctl --user -u dotfiles-check-<名前> -n 50`。`dotfiles.toolchain.projectChecks` が、commit の受入では判定しない外の状態（contract-generator では生成物が固定した依存の registry での取り下げ）を project の checkout で毎日照合する。終了 status 75 は registry が答えなかったことを示し、1 時間おきにやり直して、12 時間に 4 回の起動を超えたら失敗のまま次の定時の起動を待つ。それ以外の失敗は照合の内容の失敗で、直し方は project の CONTRIBUTING.md が持つ。直したら `systemctl --user start dotfiles-check-<名前>.service` で照合し直す。
 - **OMP で `No API key` が出た**: [認証の経路と失敗箇所](#認証の経路と失敗箇所)を調べる。ブローカーの応答だけではログインの成否は分からない。
-- **日誌・収穫が失敗する**: `journalctl --user -u dotfiles-agent-journal -n 50`。model の認証（401）か利用枠（429）かを区別する。401 は、OMP の認証 DB（`~/.omp/agent/agent.db`）に残った古い key が先に選ばれて起きることがある（2026-11 に OpenCode Go で発生）。古い資格情報を OMP の認証設定から外す。日誌の `attempt 1 of 3` の行は、model の応答が読めず（空、JSON でない、途中で切れた）、同じ入力を渡し直したことを示す。3 回とも読めなければその日は `no readable model output` で失敗し、次の起動が過去 7 日の未公開の日をやり直す。
+- **日誌・収穫が失敗する**: `journalctl --user -u dotfiles-agent-journal -n 50`。model の認証（401）か利用枠（429）かを区別する。401 は、OMP の認証 DB（`~/.omp/agent/agent.db`）に残った古い key が先に選ばれて起きることがある（2026-11 に OpenCode Go で発生）。古い資格情報を OMP の認証設定から外す。日誌の `attempt 1 of 3` の行は、model の応答が読めず（空、JSON でない、途中で切れた）、同じ入力を渡し直したことを示す。3 回とも読めなければその日は `no readable model output` で失敗し、次の起動が過去 7 日の未公開の日をやり直す。記憶の backend が答えないときは 30 秒おきに、一度の走行で 10 回まで送り直す。それでも答えなければ `unavailable` で失敗し、次の起動がやり直す。
 
 ### 認証の経路と失敗箇所
 

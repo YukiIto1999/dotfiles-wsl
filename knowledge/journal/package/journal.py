@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import Enum
 from pathlib import Path
+from time import sleep
 from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
@@ -50,6 +51,9 @@ HEADING_LINE = re.compile(r"(?m)^( {0,3})#")
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
 BACKTICK_RUN = re.compile(r"`+")
 MEMORY_TIMEOUT_SECONDS = 120
+# 手元の backend は重い走行や再起動と重なる間だけ答えないので、待って送り直す。止まったままの backend を待つ時間は、走行全体の回数で抑える
+MEMORY_RETRY_SECONDS = 30
+MEMORY_RETRIES = 10
 # 再び確かめても結果が変わらない dotfiles-memory の失敗。receipt を捨て、失敗として一度だけ報告する
 TERMINAL_MEMORY_FAILURES = ("invalid_input", "not_found", "not_verified", "retain_failed")
 # 日誌の記事が記憶に入るときの種類。記録から得た、他の場面でも使える技術的な知見
@@ -747,7 +751,19 @@ def compose(
 
 
 def memory(options: argparse.Namespace, command: str, request: dict | None = None, *arguments: str) -> dict:
-    """dotfiles-memory の一回の実行。保存は runtime と同じ入口を通り、資格情報と個人情報の検査を受ける"""
+    """dotfiles-memory への一つの要求。保存は runtime と同じ入口を通り、資格情報と個人情報の検査を受ける"""
+    while True:
+        try:
+            return run_memory(options, command, request, *arguments)
+        except MemoryCommandError as error:
+            if error.code != "unavailable" or options.memory_retries == 0:
+                raise
+        # 保存の操作は内容から決まる ID を持つ。届いていた要求を送り直しても記憶は増えない
+        options.memory_retries -= 1
+        sleep(MEMORY_RETRY_SECONDS)
+
+
+def run_memory(options: argparse.Namespace, command: str, request: dict | None, *arguments: str) -> dict:
     try:
         result = subprocess.run(
             [options.memory, command, *arguments],
@@ -1200,6 +1216,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--preview", action="store_true", help="--date の日の日誌を標準出力へ出す。日誌の checkout には触れず、書込も公開もしない"
     )
+    parser.set_defaults(memory_retries=MEMORY_RETRIES)
     options = parser.parse_args(argv)
     if options.preview and options.date is None:
         parser.error("--preview requires --date")

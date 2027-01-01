@@ -252,6 +252,10 @@ if command == "project":
 elif command == "save":
     if os.environ.get("FAKE_MEMORY_FAIL"):
         fail(os.environ["FAKE_MEMORY_FAIL"])
+    with open(os.environ["FAKE_MEMORY_LOG"], encoding="utf-8") as log:
+        saves = sum(json.loads(line)["command"] == "save" for line in log)
+    if saves <= int(os.environ.get("FAKE_MEMORY_UNANSWERED", "0")):
+        fail("unavailable")
     document_id = "keyed/" + hashlib.sha256(request["key"].encode()).hexdigest()[:16]
     operation_id = "operation-" + hashlib.sha256((document_id + request["content"]).encode()).hexdigest()[:16]
     store["operations"][operation_id] = document_id
@@ -400,8 +404,11 @@ class JournalTest(unittest.TestCase):
         ):
             os.environ[name] = str(value)
             self.addCleanup(os.environ.pop, name, None)
-        for name in ("FAKE_MEMORY_FAIL", "FAKE_MEMORY_PENDING"):
+        for name in ("FAKE_MEMORY_FAIL", "FAKE_MEMORY_UNANSWERED", "FAKE_MEMORY_PENDING"):
             self.addCleanup(os.environ.pop, name, None)
+        wait = mock.patch.object(journal, "MEMORY_RETRY_SECONDS", 0)
+        wait.start()
+        self.addCleanup(wait.stop)
         self.fake_omp = self.workspace / "omp"
         self.fake_omp.write_text(f"#!{sys.executable}\n{FAKE_OMP}")
         self.fake_omp.chmod(0o755)
@@ -654,6 +661,7 @@ class JournalTest(unittest.TestCase):
         self.assertIn(f"dotfiles-agent-journal: memory: agent-journal:{DAY_FILE}#1: dotfiles-memory save failed", errors)
         self.assertEqual(self.published(), ["2026/0921/testhost.md", "2026/0922/testhost.md", DAY_FILE])
         self.assertEqual(len(self.memory_queue()["queue"]), 3)
+        self.assertEqual(len(self.memory_calls("save")), 3 + journal.MEMORY_RETRIES)
         calls = len(self.calls())
 
         del os.environ["FAKE_MEMORY_FAIL"]
@@ -661,6 +669,14 @@ class JournalTest(unittest.TestCase):
 
         self.assertEqual(len(self.calls()), calls)
         self.assertEqual(len(self.memory_documents()), 3)
+        self.assertEqual(self.memory_queue(), {"queue": [], "pending": []})
+
+    def test_a_save_the_backend_did_not_answer_is_sent_again_in_the_same_run(self):
+        os.environ["FAKE_MEMORY_UNANSWERED"] = "2"
+        self.run_journal("--date", DAY.isoformat())
+
+        self.assertEqual(len(self.memory_calls("save")), 3)
+        self.assertEqual(len(self.memory_documents()), 1)
         self.assertEqual(self.memory_queue(), {"queue": [], "pending": []})
 
     def test_an_article_refused_for_privacy_is_dropped_without_failing_the_run(self):

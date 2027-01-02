@@ -12,7 +12,13 @@ let
     tcs-a295
     ;
   backupKey = "notes/restic_password";
-  signingKey = "tcs-ocr-release/nix-signing-key";
+  signingKeys = map (name: "tcs-ocr-release/${name}") [
+    "nix-signing-key"
+    "cosign-signing-key"
+    "cosign-signing-key-password"
+  ];
+  holdsSigningKeys = cfg: lib.all (key: cfg.sops.secrets ? ${key}) signingKeys;
+  lacksSigningKeys = cfg: !(lib.any (key: cfg.sops.secrets ? ${key}) signingKeys);
   tasks = [
     "dotfiles-agent-journal"
     "dotfiles-agent-memory-harvest"
@@ -24,7 +30,7 @@ let
   portable =
     cfg:
     !(cfg.sops.secrets ? ${backupKey})
-    && !(cfg.sops.secrets ? ${signingKey})
+    && lacksSigningKeys cfg
     && !(cfg.environment.etc ? "dotfiles/notes.json")
     && !(cfg.fileSystems ? "/mnt/g")
     && lib.intersectLists tasks (scheduled cfg) == [ ];
@@ -59,12 +65,12 @@ assert lib.all (host: portable host.config) [
   tcs-a295
 ];
 assert lib.all (task: builtins.elem task (scheduled nixos.config)) tasks;
-assert nixos.config.sops.secrets ? ${backupKey} && nixos.config.sops.secrets ? ${signingKey};
+assert nixos.config.sops.secrets ? ${backupKey} && holdsSigningKeys nixos.config;
 assert lib.all (cfg: !(cfg.sops.secrets ? ${backupKey})) [
   syncOnly
   localOnly
 ];
-assert backupOnly.sops.secrets ? ${backupKey} && !(backupOnly.sops.secrets ? ${signingKey});
+assert backupOnly.sops.secrets ? ${backupKey} && lacksSigningKeys backupOnly;
 pkgs.runCommandLocal "check-host-roles" { nativeBuildInputs = [ pkgs.jq ]; } ''
   set -euo pipefail
   jq -e '.notes == "C:\\My Notes" and .tools == "C:\\Tools" and .drive == "C:\\クラウド\\Vault" and .repository == null' ${layout syncOnly}

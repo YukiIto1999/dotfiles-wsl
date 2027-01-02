@@ -29,9 +29,16 @@ Web 検索を切り替える前に、SOPS の編集でトップレベルの `kee
 `context-dev-scrape` は、トップレベルの `contextdev` に `api_key` を設定して rebuild したhostでだけ key を読める。
 [`toolchain/module.nix`](../toolchain/module.nix) が key file を主 user 所有の mode `0400` で `/run/secrets/contextdev/api_key` へ配備し、command の curl がその file を直接読む。
 未登録の host は rebuild でき、command は未登録を示して終了する。
-`tcs-ocr-release/nix-signing-key` は tcs-ocr-beta の release が nix store の path に署名する秘密鍵（`nix key generate-secret` の形式）である。
-`dotfiles.toolchain.tcsOcrReleaseSigning = true` の機体だけに主ユーザー所有のモード `0400` で `/run/secrets/tcs-ocr-release/nix-signing-key` へ配備し、tcs-ocr-beta の `deploy/provenance/release.sh` がこのファイルを読む。
-対になる公開鍵は tcs-ocr-beta の `deploy/provenance/nix-signing-key.pub` に固定してある。鍵を替えるときは新しい名前（`tcs-ocr-release-2` など）で作り、公開鍵の file を同じ commit で替える。
+`tcs-ocr-release` の下には、tcs-ocr-beta の release が使う秘密を三つ置く。
+
+| 名前 | 中身 | 用途 |
+|---|---|---|
+| `nix-signing-key` | `nix key generate-secret` の秘密鍵 | nix store の path への署名 |
+| `cosign-signing-key` | `cosign generate-key-pair` の暗号化した秘密鍵 | desktop の配布物と、その来歴・SBOM への署名 |
+| `cosign-signing-key-password` | 上の鍵のパスワード | `cosign-signing-key` の復号 |
+
+`dotfiles.toolchain.tcsOcrReleaseSigning = true` の機体だけに、主ユーザー所有のモード `0400` で `/run/secrets/tcs-ocr-release/` の同じ名前へ配備し、tcs-ocr-beta の `deploy/provenance/release.sh` が読む。
+対になる公開鍵は tcs-ocr-beta の `deploy/provenance/nix-signing-key.pub` と `deploy/provenance/cosign-signing-key.pub` に固定してある。鍵を替えるときは新しい名前（`tcs-ocr-release-2` など）で作り、公開鍵の file を同じ commit で替える。
 
 GitHub の MCP server は、OMP が起動するたびに [`agents/mcp/module.nix`](../agents/mcp/module.nix) の wrapper が account の token file を読む。token を変えた後は、OMP が server を止めてから（5分の idle か `/mcp reload`）新しい値で起動し直す。
 

@@ -12,7 +12,11 @@ let
   aspireCli = pkgs.callPackage ./package/aspire-cli.nix { };
   contextDevKey = "contextdev/api_key";
   contextDevEnrolled = builtins.elem contextDevKey cfg.secrets.paths;
-  tcsOcrReleaseKey = "tcs-ocr-release/nix-signing-key";
+  tcsOcrReleaseKeys = map (name: "tcs-ocr-release/${name}") [
+    "nix-signing-key"
+    "cosign-signing-key"
+    "cosign-signing-key-password"
+  ];
   selection = cfg.toolchain.enabledLsp;
   unknownSelection = lib.unique (
     builtins.filter (id: !builtins.hasAttr id cfg.toolchain.lspRegistry) selection
@@ -240,23 +244,28 @@ in
       ;
   };
 
-  # context-dev-scrape の curl が主 user で直接読む。環境変数と引数へ key を渡さない
-  config.sops.secrets.${contextDevKey} = lib.mkIf contextDevEnrolled {
-    owner = cfg.workstation.username;
-  };
-
   options.dotfiles.toolchain.tcsOcrReleaseSigning = lib.mkEnableOption "tcs-ocr-beta のリリース署名";
   config.assertions = [
     {
-      assertion = !cfg.toolchain.tcsOcrReleaseSigning || builtins.elem tcsOcrReleaseKey cfg.secrets.paths;
-      message = "リリース署名には本人の構成と SOPS の ${tcsOcrReleaseKey} が必要です。";
+      assertion =
+        !cfg.toolchain.tcsOcrReleaseSigning
+        || lib.all (key: builtins.elem key cfg.secrets.paths) tcsOcrReleaseKeys;
+      message = "リリース署名には本人の構成と SOPS の ${lib.concatStringsSep "、" tcsOcrReleaseKeys} が必要です。";
     }
   ];
 
-  # tcs-ocr-beta の release.sh が主 user で読み、nix copy の secret-key に path で渡す
-  config.sops.secrets.${tcsOcrReleaseKey} = lib.mkIf cfg.toolchain.tcsOcrReleaseSigning {
-    owner = cfg.workstation.username;
-  };
+  config.sops.secrets = lib.mkMerge [
+    # context-dev-scrape の curl が主 user で直接読む key
+    # 環境変数と引数を通さない受け渡し
+    (lib.mkIf contextDevEnrolled { ${contextDevKey}.owner = cfg.workstation.username; })
+
+    # tcs-ocr-beta の release.sh が主 user で path から読む署名の鍵と password
+    (lib.mkIf cfg.toolchain.tcsOcrReleaseSigning (
+      lib.genAttrs tcsOcrReleaseKeys (_: {
+        owner = cfg.workstation.username;
+      })
+    ))
+  ];
 
   config.home-manager.users.${cfg.workstation.username} = _: {
     home.packages =

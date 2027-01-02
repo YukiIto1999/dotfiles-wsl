@@ -229,17 +229,23 @@ else
 fi
 
 # 13. Age alone cannot distinguish an interrupted test from a long-running one.
-# Inspect gives RFC 3339 timestamps. The localized `docker ps` time may end in "+0900 JST".
-if ! containers=$(timeout 10 docker ps -aq --filter label=org.testcontainers.managed-by=testcontainers 2>/dev/null |
-    xargs -r timeout 10 docker inspect --type container -f '{{.Id}} {{.State.Status}} {{.Created}}' 2>/dev/null); then
+# testcontainers-rs before 0.29 sets only managed-by, Testcontainers for .NET only org.testcontainers.
+# Docker combines label filters with AND, so each label needs its own query.
+list_test_containers() {
+  local label
+  for label in org.testcontainers=true org.testcontainers.managed-by=testcontainers; do
+    timeout 10 docker ps -a --filter "label=$label" --format '{{.ID}} {{.State}} {{.CreatedAt}}' || return
+  done
+}
+if ! containers=$(list_test_containers 2>/dev/null | sort -u); then
   fail "cannot list test containers" "systemctl status docker; check docker group membership after logging back in"
 else
   now=$(date +%s)
   older=()
   while read -r id state created; do
     [ -n "$id" ] || continue
-    id=${id:0:12}
-    if ! created_at=$(date -d "$created" +%s 2>/dev/null); then
+    # CreatedAt ends in a zone name after the offset ("+0900 JST"), which date rejects.
+    if ! created_at=$(date -d "${created% *}" +%s 2>/dev/null); then
       warn "unknown creation time for test container $id" "docker inspect $id"
     elif [ $((now - created_at)) -ge 21600 ]; then
       older+=("$id($state)")

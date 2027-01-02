@@ -260,9 +260,10 @@ in
       + localReranker "HINDSIGHT_API_RERANKER"
       + lib.optionalString gpu ''
         HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU=true
-        MKL_NUM_THREADS=6
       ''
+      # Hindsight は無い変数に最大 16 を補い、torch は OMP より MKL の値に従う。
       + ''
+        MKL_NUM_THREADS=6
         OMP_NUM_THREADS=6
         OMP_WAIT_POLICY=PASSIVE
         HINDSIGHT_API_ENABLE_BANK_CONFIG_API=true

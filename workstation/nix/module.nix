@@ -3,7 +3,7 @@
 let
   cfg = config.dotfiles.workstation;
   gibibyte = 1073741824;
-  # 同じ support slice の他の service（既定 100）より build を後に回す。
+  # 同じ support slice の他の service（既定 100）より build を後に回す設定
   nixDaemonCpuWeight = 50;
   binaryCaches = import ./assets/nix-caches.nix;
 in
@@ -58,7 +58,7 @@ in
     max-free = cfg.nix.targetFreeGiB * gibibyte;
     max-jobs = cfg.nix.maxJobs;
     inherit (cfg.nix) cores;
-    # ~/.nix-profile と ~/.nix-defexpr を home 直下に作らず、~/.local/state/nix へ置く
+    # ~/.nix-profile と ~/.nix-defexpr は home 直下ではなく ~/.local/state/nix に配置
     use-xdg-base-directories = true;
   };
 
@@ -69,16 +69,18 @@ in
     persistent = true;
     options = "--delete-older-than 7d";
   };
-  # 構成は flake で評価し、<nixpkgs> も flake registry で解決する。channel は使わないため、
-  # NIX_PATH からも外し、channel の state が古い nixpkgs を GC root として残さないようにする
+  # flake による構成の評価と flake registry による <nixpkgs> の解決
+  # 使わない channel の無効化
+  # channel の state が古い nixpkgs を GC root として残さないよう NIX_PATH からも除外
   config.nix.channel.enable = false;
-  # 大規模store走査はAgentのビルドI/Oと競合してVHDを長時間停止させるため、
-  # 自動optimiseは実行しない。必要な場合だけ全session停止後の保守で行う。
+  # 大規模な store 走査が Agent のビルド I/O と競合して VHD を長時間停止させるため自動 optimise は無効
+  # 必要な場合だけ全 session 停止後の保守で行う optimise
   config.nix.optimise.automatic = false;
 
   # crates.io が curl 既定 UA を 403 拒否するため指定する許可 UA
   config.systemd.services.nix-daemon.environment.NIX_CURL_FLAGS = "--user-agent=Nixpkgs";
-  # build は nix-daemon の cgroup で動くため、user.slice の中へ置かないと上限の外で memory を使う
+  # build は nix-daemon の cgroup で実行
+  # build が上限の外で memory を使わないよう nix-daemon を user.slice 内に配置
   config.systemd.services.nix-daemon.serviceConfig = {
     Slice = config.dotfiles.workstation.memory.supportSlice;
     CPUWeight = nixDaemonCpuWeight;

@@ -1,4 +1,4 @@
-"""omp の session 記録から利用者の訂正、決定、好みを取り出し、project memory へ保存する。"""
+"""omp の session 記録から利用者の訂正・決定・好みを取り出して project memory へ保存"""
 
 from __future__ import annotations
 
@@ -39,7 +39,8 @@ HARVEST = Question(
     "candidates",
     closed(ref=TEXT, kind={"enum": list(KINDS)}, situation=TEXT, content=TEXT),
 )
-# client が利用者の発言へ差し込む block。利用者の言葉ではないため model へ渡さない
+# client が利用者の発言に差し込む block
+# 利用者の言葉ではないため model への入力から除外
 INJECTED = re.compile(r"<(project_memory|system-reminder)\b[^>]*>.*?</\1\s*>", re.DOTALL | re.IGNORECASE)
 
 
@@ -113,7 +114,8 @@ def normalized(text: str) -> str:
 
 
 def curated(options: argparse.Namespace, cwd: str) -> list[dict]:
-    # 日誌の記事など収穫が作らない種類は重複の判定に要らず、model の入力を膨らませるだけのため読まない
+    # 日誌の記事など収穫が作らない種類は重複の判定に不要
+    # model の入力を膨らませるだけなので読み込みの対象外
     memories = memory(options, "curated", {"cwd": cwd, "scope": "project", "kinds": list(KINDS)}).get("memories")
     if not isinstance(memories, list) or not all(
         isinstance(item, dict) and isinstance(item.get("content"), str) for item in memories
@@ -155,7 +157,9 @@ def candidates(items: list[Any], messages: dict[str, Message]) -> list[tuple[Mes
         content = item.get("content")
         if message is None or kind not in KINDS or not isinstance(content, str) or not content.strip():
             raise UnreadableOutput(f"the model answered an invalid candidate: ref={ref!r} kind={kind!r}")
-        # 将来の場面は保存の判定にだけ使う。書けなかった候補は空として返し、呼び出し側が捨てる
+        # 保存の判定にだけ使う将来の場面
+        # 将来の場面を書けなかった候補は場面を空欄にして返却
+        # 場面が空欄の候補は呼び出し側で破棄
         situation = item.get("situation")
         found.append((message, kind, content.strip(), situation.strip() if isinstance(situation, str) else ""))
     return found
@@ -180,7 +184,8 @@ def receipt_of(value: dict, message: Message) -> dict:
 def harvest_project(options: argparse.Namespace, sessions: list[Session], state: dict) -> None:
     cwd = sessions[0].project
     existing = curated(options, cwd)
-    # 保存済みの発言は送り直さない。失敗した実行を繰り返しても同じ発言から記憶を二つ作らない
+    # 保存済みの発言は再送対象外
+    # 失敗後に何度実行しても同じ発言から作る記憶は一つだけ
     stored = {item["source"] for item in existing if isinstance(item.get("source"), str)}
     stored |= {receipt["source"] for receipt in state["pending"]}
     known = {normalized(item["content"]) for item in existing}
@@ -230,7 +235,8 @@ def harvest_project(options: argparse.Namespace, sessions: list[Session], state:
                     "kind": kind,
                 })
             except MemoryCommandError as error:
-                # 資格情報や個人情報に見える候補は保存しない。次の実行でも同じ理由で拒まれる
+                # 資格情報や個人情報に見える候補は保存対象外
+                # 次の実行でも同じ理由で拒否
                 if error.code != "privacy":
                     raise
                 print(f"rejected: {message.source}: {error.code}")
@@ -266,7 +272,8 @@ def harvest(options: argparse.Namespace, state: dict, since: datetime, until: da
         except (HarvestError, JournalError) as error:
             print(f"{PROG}: {sessions[0].project}: {error}", file=sys.stderr)
             failures += 1
-        # 送った保存の receipt は失敗した実行でも残し、次の実行で確かめる
+        # 送信済みの保存要求の receipt は実行に失敗しても保持
+        # 次の実行で receipt を確認
         store_state(options.state_file, state)
     return failures
 
@@ -293,7 +300,8 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
         state["pending"], unconfirmed = confirm(options, state["pending"])
         store_state(options.state_file, state)
         failed = harvest(options, state, datetime.fromisoformat(state["since"]), until)
-        # 読み終えた位置は全 project の取り出しが成功した場合だけ進める。失敗した範囲は次の実行が読み直す
+        # 読み終えた位置の更新は全 project の取り出しに成功した場合に限定
+        # 取り出しに失敗した範囲は次の実行で読み直し
         if not failed:
             state["since"] = until.isoformat()
             store_state(options.state_file, state)

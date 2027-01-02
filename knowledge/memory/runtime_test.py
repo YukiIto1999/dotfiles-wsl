@@ -124,7 +124,7 @@ class Backend(BaseHTTPRequestHandler):
         elif "/operations/" in path:
             self.respond(200, {"operation_id": path.rsplit("/", 1)[1], "status": self.state["operation_state"]})
         elif path.endswith("/documents"):
-            # 一頁に一件だけ返し、client が total まで頁を辿ることを要求する
+            # client に total まで頁を辿らせるために一頁あたりの返却件数を一件に制限
             query = parse_qs(url.query)
             wanted = set(query.get("tags", []))
             listed = [
@@ -397,7 +397,8 @@ class RuntimeContract(unittest.TestCase):
             self.git("-C", str(self.repo), "worktree", "remove", str(worktree))
 
     def test_git_that_cannot_answer_is_retryable_not_a_non_project(self):
-        # 日誌は invalid_input の保存を確かめ直さずに捨て、unavailable の保存を次の実行で確かめ直す
+        # 日誌では invalid_input の保存を再確認せずに破棄
+        # unavailable の保存は次の実行で再確認
         outside = self.root / "not-a-project"
         outside.mkdir(exist_ok=True)
         with self.assertRaises(MemoryFailure) as refused:

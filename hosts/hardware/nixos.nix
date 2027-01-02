@@ -1,7 +1,7 @@
 {
   dotfiles.workstation = {
     wsl = {
-      # DNS tunneling が応答しないときは公開 resolver へ切り替える。
+      # DNS tunneling が応答しないときの公開 resolver への切り替え
       nameservers = [
         "10.255.255.254"
         "1.1.1.1"
@@ -14,7 +14,7 @@
         drive = "G:\\マイドライブ\\Vault";
         repository = "E:\\NotesBackups\\restic-notes";
       };
-      # processors は WSL の既定（Windows の全論理 CPU、この機体は 24）に任せる。
+      # processors には WSL の既定値（Windows の全論理 CPU 数でこの機体では 24）を使用
       windowsConfig = {
         memoryGiB = 48;
         swapGiB = 16;

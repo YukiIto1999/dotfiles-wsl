@@ -31,8 +31,9 @@ let
   };
   doctor = pkgs.writeShellApplication {
     name = "dotfiles-doctor";
-    # 既定の errexit は、該当が無いと 1 を返す journalctl --grep などで check 5 以降を黙って打ち切り、
-    # 2026-11-28 まで旧 cache の削除条件を含む 7 項目が表示されなかった。各 check が失敗を自分で数える
+    # 既定の errexit を使わず各 check が失敗を自分で計数
+    # 既定の errexit では該当が無いと 1 を返す journalctl --grep などで check 5 以降が黙って打ち切り
+    # そのため 2026-11-28 まで旧 cache の削除条件を含む 7 項目が非表示
     bashOptions = [
       "nounset"
       "pipefail"

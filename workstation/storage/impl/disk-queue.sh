@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# disk の待ち行列の設定を変え、変える前の値へ戻す。戻すための記録は unit の RuntimeDirectory に置く
+# disk の待ち行列設定の変更と元の値への復元
+# unit の RuntimeDirectory に置く復元用の記録
 
-# 一行が一つの設定で、path、この unit が書く値、変える前の値を tab で区切る
+# 一行に一つの設定を記録
+# path・この unit が書く値・変更前の値を tab で区切る形式
 changes=$RUNTIME_DIRECTORY/changes
 
 value_of() {
   local value
   value=$(<"$1") || return
-  # scheduler は選べる名前を並べ、選んでいるものを [] で囲む
+  # 選択中の名前を [] で囲んだ scheduler の候補一覧
   value=${value##*\[}
   printf '%s\n' "${value%%\]*}"
 }
@@ -17,11 +19,11 @@ value_of() {
 change() {
   local path=$1 value=$2 original
   original=$(value_of "$path")
-  # もともと同じ値なら、止めるときに戻すものが無い
+  # もともと同じ値なら停止時の復元は不要
   if [ "$original" = "$value" ]; then
     return
   fi
-  # 書く前に記録する。途中で失敗しても、書き終えた分を戻せる
+  # 途中で失敗しても書き終えた分を戻せるよう書き込み前に記録
   printf '%s\t%s\t%s\n' "$path" "$value" "$original" >>"$changes"
   echo "$value" >"$path"
 }
@@ -31,7 +33,7 @@ restore() {
   if [ ! -e "$changes" ]; then
     return
   fi
-  # 一つを戻せなくても残りは戻し、最後に失敗を返す
+  # 一つを戻せなくても残りを戻して最後に失敗を返す処理
   while IFS=$'\t' read -r path value original; do
     if ! current=$(value_of "$path"); then
       status=1

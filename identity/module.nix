@@ -10,19 +10,20 @@ let
   accountIdType = lib.types.addCheck lib.types.str (
     value: builtins.match "[a-z0-9]+(-[a-z0-9]+)*" value != null
   );
-  # GitHub の user 名と organization 名。URL の path と Git 設定の subsection へそのまま入る
+  # URL の path と Git 設定の subsection へそのまま入る GitHub の user 名と organization 名
   ownerType = lib.types.addCheck lib.types.str (
     value: builtins.match "[A-Za-z0-9]+(-[A-Za-z0-9]+)*" value != null
   );
-  # 誰が登録済みかは暗号化済み store の key 構造が持つ。宣言側へ id を書かない
+  # 誰が登録済みかを示す暗号化済み store の key 構造
+  # 宣言側では id の記載を省略
   accountOf = path: builtins.elemAt (lib.splitString "/" path) 1;
   accountPaths = builtins.filter (path: lib.hasPrefix "accounts/" path) config.dotfiles.secrets.paths;
   storeAccounts = lib.unique (map accountOf accountPaths);
-  # account 直下の key だけを印として読む。primary という名前の owner を印と取り違えない
+  # primary という名前の owner を印と取り違えないように印として読む key を account 直下に限定
   storePrimaries = builtins.filter (
     account: builtins.elem "accounts/${account}/primary" accountPaths
   ) storeAccounts;
-  # accounts/<id>/owners/<owner> の key は、その owner の repository へ HTTPS で接続する account の印
+  # その owner の repository へ HTTPS で接続する account の印となる accounts/<id>/owners/<owner> の key
   ownersOf =
     account:
     let
@@ -30,12 +31,13 @@ let
     in
     map (lib.removePrefix prefix) (builtins.filter (lib.hasPrefix prefix) accountPaths);
   storeOwners = lib.genAttrs storeAccounts ownersOf;
-  # GitHub は owner 名の大文字と小文字を区別しない。表記が違っても同じ owner として数える
+  # GitHub が owner 名の大文字と小文字を区別しないため表記が違っても同じ owner として集計
   ownerKeys = map lib.toLower (lib.concatLists (builtins.attrValues storeOwners));
   duplicatedOwners = lib.unique (
     builtins.filter (owner: lib.count (key: key == owner) ownerKeys > 1) ownerKeys
   );
-  # primary の repository は gh の既定 token で届く。印は既定と異なる account を選ぶためだけに置く
+  # gh の既定 token でアクセスできる primary の repository
+  # 既定と異なる account を選ぶためだけに置く印
   primaryOwners = lib.concatMap ownersOf storePrimaries;
   accountsMissingCredentials = builtins.filter (
     account:
@@ -49,7 +51,8 @@ let
   mkUserSecretFile = import ../secrets/sops/impl/user-secret-file.nix { inherit username; };
   gitIdentityContract = config.dotfiles.toolchain.git.identity;
 
-  # git の author identity も、この利用者が誰かという同じ事実。所有を一つにする
+  # git の author identity もこの利用者が誰かを示す同じ情報
+  # この情報の所有元の一本化
   gitIdentity = vars: builtins.readFile (pkgs.replaceVars gitIdentityContract.template vars);
 
   buildGhUser =

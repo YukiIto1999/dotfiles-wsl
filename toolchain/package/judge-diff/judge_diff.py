@@ -1,8 +1,9 @@
-"""作業を始める前のコミットからの差分で、変わった判定器（テスト、期待値、snapshot、検査の規則と設定）の候補と、検査の抑止を挙げる。
-
-受入の報告で「同じ変更の中で変えた判定器」を作業者の要約でなく差分から挙げるための道具。
-出力は agent の context に入るので、候補と抑止だけを短く出す。
-合否は決めない。終了 status は、引数が誤っているか比較元を用意できないときだけ 0 以外になる。
+"""作業開始前のコミットとの差分から変更された判定器の候補と検査の抑止を挙げる道具
+判定器はテスト・期待値・snapshot・検査の規則と設定
+受入の報告で「同じ変更の中で変えた判定器」を挙げる根拠は作業者の要約ではなく差分
+agent の context に入るため候補と抑止だけの短い出力
+合否の判定は対象外
+引数が誤っているか比較元を用意できないときだけ 0 以外になる終了 status
 """
 
 import os
@@ -36,7 +37,7 @@ CONFIG_PATH = re.compile(
     r"|(^|/)tsconfig[^/]*\.json$|(^|/)(nx|project)\.json$"
     r"|baseline[^/]*\.(json|ya?ml|txt|toml)$|known-violations[^/]*\.json$"
 )
-# 文書。docs/ の下でもテストの file 名を持つものは文書にしない
+# テストの file 名を持つものは docs/ の下でも文書から除外
 PROSE_PATH = re.compile(
     r"(^|/)(README|CHANGELOG|CHANGES|HISTORY|NEWS|LICEN[CS]E|COPYING|NOTICE|AUTHORS|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)([.-][^/]*)?$"
     r"|\.(md|mdx|markdown|rst|adoc|asciidoc)$"
@@ -80,7 +81,7 @@ def has_head():
 
 
 def choose_base(refs):
-    """(比較元, 表示) を返す。"""
+    """返り値は比較元と表示の組"""
     if not has_head():
         return EMPTY_TREE, "空の tree"
     candidates = refs or ["origin/HEAD", "origin/main", "origin/master", "@{upstream}"]
@@ -102,7 +103,10 @@ def choose_base(refs):
 
 
 def changed_paths(base):
-    """[(状態, 旧 path, 新 path)] を返す。旧 path は改名と複製だけ。path は repository の root からの相対。"""
+    """戻り値は（状態・旧 path・新 path）の一覧
+    旧 path は改名と複製の場合に限定
+    path は repository の root からの相対 path
+    """
     fields = git("diff", "-z", "--name-status", "-M", base).stdout.split("\0")
     out, i = [], 0
     while i < len(fields) and fields[i]:
@@ -120,7 +124,9 @@ def changed_paths(base):
 
 
 def judge_attrs(paths, source):
-    """{path: 'set' | 'unset' | 'unspecified' | 値} を返す。source が None なら作業木の .gitattributes を読む。"""
+    """{path: 'set' | 'unset' | 'unspecified' | 値} の返却
+    source が None なら作業木の .gitattributes を読み込み
+    """
     if not paths:
         return {}
     prefix = [f"--attr-source={source}"] if source else []
@@ -148,9 +154,11 @@ def heuristic_kind(path):
 
 
 def classify(changes, base):
-    """[(状態, 旧 path, 新 path, 種類, 文書か)] を返す。種類は判定器でなければ None。
-
-    比較元の宣言を優先し、同じ変更で外した宣言では外さない。judge を宣言した文書は判定器にする。
+    """戻り値は（状態・旧 path・新 path・種類・文書かどうか）の一覧
+    判定器でない場合の種類は None
+    比較元の宣言を優先
+    同じ変更で宣言を外しても判定器としての分類を維持
+    judge を宣言した文書は判定器に分類
     """
     paths = sorted({p for _, old, new in changes for p in (old, new) if p})
     at_base = judge_attrs(paths, base) if base != EMPTY_TREE else {}
@@ -174,7 +182,11 @@ def classify(changes, base):
 
 
 def hunk_lines(base, paths):
-    """差分の (追加行, 削除行) を (行番号, 本文) の list で返す。追加行は新しい版の、削除行は比較元の行番号。"""
+    """戻り値は差分の追加行と削除行の組
+    追加行と削除行はそれぞれ（行番号・本文）の list
+    追加行には新しい版の行番号を使用
+    削除行には比較元の行番号を使用
+    """
     added, removed, new_line, old_line, in_hunk = [], [], 0, 0, False
     for line in git("diff", "--no-color", "--unified=0", "-M", base, "--", *paths).stdout.splitlines():
         if line.startswith("@@"):
@@ -193,7 +205,9 @@ def hunk_lines(base, paths):
 
 
 def spans(lines):
-    """連続する REFLOW_SPAN 行までの区間を (始め, 終わり, 空白を除いて続けた本文) で、始めごとに短い順に返す。"""
+    """連続する最大 REFLOW_SPAN 行の区間を開始位置ごとに短い順に列挙
+    各区間の返り値は開始位置・終了位置・空白を除いて連結した本文の組
+    """
     for i in range(len(lines)):
         joined = ""
         for j in range(i, min(i + REFLOW_SPAN, len(lines))):
@@ -205,7 +219,7 @@ def spans(lines):
 
 
 def drop_reflowed(added, removed):
-    """削除行の区間と追加行の区間が空白と改行を除いて一致すれば、formatter の折り返しや字下げとみなして両方から除く。"""
+    """削除行と追加行で空白と改行を除くと一致する区間は formatter による折り返しや字下げとみなして両方から除外"""
     if not added or not removed:
         return added, removed
     index = {}
@@ -224,7 +238,9 @@ def drop_reflowed(added, removed):
 
 
 def file_lines(path):
-    """未追跡の file の全行を追加行として返す。読めなければ None。"""
+    """追加行として返す未追跡の file の全行
+    読めない場合は None
+    """
     try:
         with open(path, "rb") as f:
             data = f.read(READ_LIMIT + 1)
@@ -236,7 +252,7 @@ def file_lines(path):
 
 
 def local_override():
-    """$GIT_DIR/info/attributes は版管理の宣言より強いので、judge を書いていれば警告に使う。"""
+    """版管理の宣言より優先される $GIT_DIR/info/attributes に judge の記載があれば警告に使用"""
     path = git("rev-parse", "--git-path", "info/attributes").stdout.strip()
     try:
         with open(path, encoding="utf-8", errors="replace") as f:

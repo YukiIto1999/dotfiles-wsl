@@ -1,4 +1,4 @@
-"""初回起動前の CLI と、配備する機体別の取得先を一時 Git で照合する。"""
+"""初回起動前の CLI と機体ごとに配備するリポジトリの取得先を一時 Git で照合するテスト"""
 
 import json
 import os
@@ -26,7 +26,8 @@ class BootstrapTest(unittest.TestCase):
             GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"),
             GIT_ALLOW_PROTOCOL="file",
         )
-        # 配備先だけを一時ホームへ向け、ネットワークを使わず公開の二つだけを用意する。
+        # 配備先だけを一時ホームに変更
+        # ネットワークを使わずに二つの公開リポジトリだけを用意
         self.plans = root / "hosts.json"
         self.plans.write_text(
             json.dumps(PLANS).replace(PLANS["public"]["homeDir"], str(self.home))

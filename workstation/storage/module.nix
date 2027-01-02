@@ -7,9 +7,11 @@
 
 let
   cfg = config.dotfiles.workstation.storage;
-  # WSL の kernel は書き込みの量を絞る WBT を持たず、仮想 disk は要求を 1,900 件まで一度に受け取る。
-  # 溜まった書き込みの後ろに読みが並ぶため、受け取る件数を絞って残りを kernel に置き、BFQ に読みを先に選ばせる。
-  # 仮想 disk は回転する disk と名乗って先読みが 8 MiB になるため、SSD の既定の 128 KiB へ戻す
+  # 書き込みの量を絞る WBT を持たない WSL の kernel
+  # 一度に最大 1,900 件の要求を受け取る仮想 disk
+  # 溜まった書き込みの後ろに読みが並ぶのを防ぐために一度に受け取る要求数を制限
+  # BFQ が読みを先に選べるように残りの要求を kernel に保持
+  # 仮想 disk が回転する disk と名乗ると先読みが 8 MiB になるため SSD の既定値 128 KiB に戻す設定
   diskQueue = pkgs.callPackage ./package.nix { };
   applyDiskQueue = pkgs.writeShellScript "dotfiles-disk-queue-apply" ''
     set -euo pipefail
@@ -40,7 +42,7 @@ in
     };
   };
 
-  # 障害履歴を残しつつ、長期稼働時の journal に明示的な上限を設ける
+  # 障害履歴を残しつつ長期稼働時の journal に明示的な上限を設定
   config.services.journald = {
     storage = "persistent";
     extraConfig = ''
@@ -61,13 +63,14 @@ in
       RemainAfterExit = true;
       RuntimeDirectory = "dotfiles-disk-queue";
       ExecStart = applyDiskQueue;
-      # 停止だけでなく ExecStart の失敗でも走るので、途中まで変えた値も戻る
+      # 停止時だけでなく ExecStart の失敗時にも実行されるため途中まで変更した値も復元
       ExecStopPost = "${lib.getExe diskQueue} restore";
     };
   };
 
-  # 一時 directory を走査するだけの process でも atime が更新され、既定の判定では期限切れにならない。
-  # systemd 既定の tmp.conf を同名で置き換え、age-by から atime（a/A）だけを外す
+  # process が走査するだけで atime が更新されるため既定の判定では期限切れにならない一時 directory
+  # systemd 既定の tmp.conf を同名のファイルで置き換え
+  # age-by から atime（a/A）だけを除外
   config.environment.etc."tmpfiles.d/tmp.conf".text = ''
     q /tmp 1777 root root bcmBM:10d
     q /var/tmp 1777 root root bcmBM:30d

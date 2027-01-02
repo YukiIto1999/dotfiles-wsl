@@ -1,4 +1,4 @@
-"""judge-diff を一時的な git repository で走らせ、出力を確かめる。
+"""一時的な git repository で judge-diff を実行したときの出力の確認
 
 usage: python3 judge_diff_test.py [judge_diff.py の path]
 """

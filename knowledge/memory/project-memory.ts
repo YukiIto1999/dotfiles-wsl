@@ -2,12 +2,15 @@ import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
 const MEMORY_BINARY = "@memoryBinary@";
 const MEMORY_HARNESS = "omp";
-// 想起と Git は最初の依頼の応答を待たせるため、8 秒で諦めて警告だけを出し、依頼の処理を先に進める。
-// Hindsight はこの期限に収まるように rerank を切り上げる（knowledge/module.nix）
+// 最初の依頼への応答を待たせるため想起と Git は 8 秒で打ち切り
+// 打ち切り時は警告だけを出して依頼の処理を続行
+// この期限に収めるために Hindsight が切り上げる rerank（knowledge/module.nix）
 const RUN_TIMEOUT_MS = 8_000;
-// session の project の本体の場所を残す entry。読み手は knowledge/journal/package/journal.py の read_session
+// session で使う project 本体の場所を残す entry
+// 読み手は knowledge/journal/package/journal.py の read_session
 const REPOSITORY_ENTRY = "project-memory-repository";
-// git の fatal の終了コード。Git の管理下でない directory もこれで終わる
+// git が fatal で返す終了コード
+// Git の管理下にない directory でも同じ終了コード
 const GIT_FATAL = 128;
 
 type Recalled = { context: string } | { warning: string };
@@ -29,10 +32,11 @@ async function textOf(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<
 }
 
 /**
- * 期限付きの子 process の一回の実行
- *
- * 期限が来たら process group ごと kill し、終了も pipe が閉じるのも待たずに戻る。group を抜けた子孫は pipe を開いたまま残り、
- * disk を待つ process は SIGKILL でもすぐには終わらない
+ * 期限を設けて子 process を一回だけ実行
+ * 期限が来たら process group ごと kill
+ * 終了も pipe が閉じるのも待たずに復帰
+ * group を抜けて pipe を開いたまま残る子孫
+ * SIGKILL でもすぐには終わらない disk 待ちの process
  * @returns 期限までに終わらなければ undefined
  */
 async function run(
@@ -66,7 +70,7 @@ function abandon(pid: number, readers: readonly ReadableStreamDefaultReader<Uint
 /**
  * memory runtime の prompt-submit hook の一回の実行
  * @param payload - stdin に渡す session と project と prompt
- * @returns 注入する context か、利用者へ示す警告
+ * @returns 注入する context か利用者に示す警告
  */
 async function runRecall(payload: { session_id: string; cwd: string; prompt: string }): Promise<Recalled> {
   try {
@@ -85,10 +89,9 @@ async function runRecall(payload: { session_id: string; cwd: string; prompt: str
 
 /**
  * cwd の project の本体（main worktree）の場所
- *
- * linked worktree は取り込んだ後に消えるが、日誌と収穫が session を読むのは翌朝になる。消えない本体の場所を session の記録へ
- * 残し、読む側はそれで記憶の project を決める。想起と同じく、継承した GIT_DIR などでなく cwd から決める
- * （knowledge/memory/package/memory.py の project_bank）
+ * linked worktree は取り込み後に消えるのに対し日誌と収穫が session を読むのは翌朝
+ * 消えない本体の場所を session の記録に残し読む側はその場所から記憶の project を特定
+ * 想起と同じく継承した GIT_DIR などではなく cwd から特定（knowledge/memory/package/memory.py の project_bank）
  * @returns Git の管理下でなければ undefined
  */
 async function repositoryOf(cwd: string): Promise<string | undefined> {
@@ -103,16 +106,17 @@ async function repositoryOf(cwd: string): Promise<string | undefined> {
 }
 
 export default function projectMemory(pi: ExtensionAPI): void {
-  // 想起は session ごとに、run を始めた最初の依頼の一回だけ。後の依頼、継続、停止 hook の再投入は注入済みの文脈を会話に持つ。
-  // 失敗した想起も繰り返さない。依頼のたびの数秒の待ちが利益を上回るため
+  // 各 session での想起は run を始めた最初の依頼で一回限り
+  // 後の依頼・継続・停止 hook の再投入でも会話に残る注入済みの文脈
+  // 依頼のたびに数秒待つ負担が想起の利点を上回るため失敗時も再試行なし
   const recalled = new Set<string>();
   pi.on("session_shutdown", () => recalled.clear());
 
-  // 記録できなければ、読む側は session の cwd で project を決める
+  // 記録できなければ読み手が project の判定に使う session の cwd
   async function recordRepository(sessionId: string, ctx: ExtensionContext): Promise<void> {
     try {
       const repository = await repositoryOf(ctx.cwd);
-      // 待つ間に session が替わっていれば、別の session の記録になる
+      // 待つ間に session が替わると記録先は別の session
       if (repository && ctx.sessionManager.getSessionId() === sessionId) pi.appendEntry(REPOSITORY_ENTRY, { repository });
     } catch (error) {
       warn(pi, ctx, `Project repository was not recorded: ${error instanceof Error ? error.message : String(error)}`);

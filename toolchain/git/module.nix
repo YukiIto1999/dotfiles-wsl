@@ -25,8 +25,9 @@ let
     runtimeInputs = [ pkgs.coreutils ];
     text = builtins.readFile ./assets/credential-token-file;
   };
-  # gh の helper は active user の token しか返さない。primary 以外の account が担当する
-  # owner は URL の path で切り分け、その account の token file を返す helper に替える
+  # gh の helper が返すのは active user の token のみ
+  # primary 以外の account が担当する owner は URL の path で判別
+  # その account の token file を返す helper への切り替え
   ownerCredentials = lib.concatMapAttrs (
     account: owners:
     lib.genAttrs (map (owner: "https://github.com/${owner}") owners) (_: {
@@ -73,7 +74,7 @@ in
     };
   };
 
-  # Git 構文と生成先は consumer である toolchain/git が一度だけ決める。
+  # consumer である toolchain/git が一度だけ決める Git 構文と生成先
   config.dotfiles.toolchain.git.identity = {
     template = ./assets/identity.conf;
     destinations = {
@@ -94,20 +95,21 @@ in
     {
       programs.git = {
         enable = true;
-        # GitHub の LFS で画像やフォントを持つ repository（okechika-archive など）を clone と checkout できるようにする
+        # GitHub の LFS で画像やフォントを持つ repository（okechika-archive など）の clone と checkout への対応
         lfs.enable = true;
         settings = {
           init.defaultBranch = "main";
           pull.rebase = false;
           core.excludesFile = "~/.config/git/ignore";
-          # 全 repository の hook をここの dispatcher が受け、信頼した repository の `.githooks/` へつなぐ。
-          # repository が hooksPath を上書きすると、dotfiles の検査ごと外れる。
-          # OMP の commit helper は `~` を展開せず hook を飛ばしたため、絶対 path で書く（2026-12-02 の実測）
+          # 全 repository の hook をここで受けて信頼した repository の `.githooks/` へつなぐ dispatcher
+          # repository が hooksPath を上書きすると dotfiles の検査ごと外れる dispatcher
+          # OMP の commit helper が `~` を展開せず hook を飛ばしたため絶対 path で指定（2026-12-02 の実測）
           core.hooksPath = "${dotfiles.workstation.homeDir}/.config/git/hooks";
           merge.conflictstyle = "diff3";
           include.path = lib.mkIf dotfiles.workstation.withSecrets "${dotfiles.workstation.homeDir}/${dotfiles.toolchain.git.identity.destinations.default}";
-          # git は URL に一致した section の helper を file の順に積み、空の値でそれまでを捨てる。
-          # subsection は名前順に並ぶので、owner の section は host 全体の gh の section より後に来る
+          # git が URL に一致した section から file の順に積み上げる helper
+          # 空の値が出た時点でそれまでの helper をすべて破棄
+          # subsection が名前順に並ぶため owner の section は host 全体の gh の section の後
           credential = ownerCredentials;
         };
         includes = lib.concatLists (
@@ -131,7 +133,8 @@ in
       };
 
       home.file = {
-        # generation を作る時点の source を store へ複製する。checkout の編集は rebuild まで Git へ届かない
+        # generation 作成時に source を store へ複製
+        # rebuild まで Git に反映されない checkout での編集
         ".config/git/ignore".source = ./assets/ignore;
       }
       // lib.mapAttrs' (

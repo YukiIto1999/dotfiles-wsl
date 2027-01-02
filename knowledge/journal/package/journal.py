@@ -1,4 +1,4 @@
-"""omp の session 記録から 1 日分の技術的な知見を作り、agent-journal に記録する。"""
+"""omp の session 記録からまとめた 1 日分の技術的な知見を agent-journal に記録"""
 
 from __future__ import annotations
 
@@ -51,14 +51,18 @@ HEADING_LINE = re.compile(r"(?m)^( {0,3})#")
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
 BACKTICK_RUN = re.compile(r"`+")
 MEMORY_TIMEOUT_SECONDS = 120
-# 手元の backend は重い走行や再起動と重なる間だけ答えないので、待って送り直す。止まったままの backend を待つ時間は、走行全体の回数で抑える
+# 手元の backend が応答しないのは重い走行や再起動と重なる間だけなので待ってから再送
+# backend が止まったままでも待ちすぎないように走行全体で再送回数を制限
 MEMORY_RETRY_SECONDS = 30
 MEMORY_RETRIES = 10
-# 再び確かめても結果が変わらない dotfiles-memory の失敗。receipt を捨て、失敗として一度だけ報告する
+# 再び確かめても結果が変わらない dotfiles-memory の失敗
+# receipt を破棄して失敗として一度だけ報告
 TERMINAL_MEMORY_FAILURES = ("invalid_input", "not_found", "not_verified", "retain_failed")
-# 日誌の記事が記憶に入るときの種類。記録から得た、他の場面でも使える技術的な知見
+# 日誌の記事を記憶に保存するときの種類
+# 記録から得た技術的な知見で他の場面にも応用可能
 JOURNAL_MEMORY_KIND = "pattern"
-# session の project の本体の場所を残す entry。書き手は knowledge/memory/project-memory.ts
+# session の project 本体の場所を記録する entry
+# 書き手は knowledge/memory/project-memory.ts
 REPOSITORY_ENTRY = "project-memory-repository"
 
 
@@ -72,12 +76,15 @@ Grounds = dict[str, list[Ground]]
 
 
 def closed(**properties: dict[str, Any]) -> dict[str, Any]:
-    """挙げた key をすべて持ち、他の key を持たない object の JSON Schema"""
+    """挙げた key をすべて持ち他の key は持たない object の JSON Schema"""
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
 
 class Question(NamedTuple):
-    """model への一つの問い。答えは key の配列だけを持つ object で、要素の形は item の JSON Schema が決める"""
+    """model への一つの問い
+    答えは key の配列だけを持つ object
+    配列の要素の形を決める item の JSON Schema
+    """
 
     prompt: Path
     key: str
@@ -101,7 +108,9 @@ class JournalError(Exception):
 
 
 class UnreadableOutput(JournalError):
-    """model は応答したが、内容を読めない。同じ入力でも次の応答は読めることがある"""
+    """内容を読み取れない model の応答
+    同じ入力でも次の応答は読める可能性
+    """
 
 
 class MemoryCommandError(JournalError):
@@ -111,7 +120,10 @@ class MemoryCommandError(JournalError):
 
 
 class Rejected(Exception):
-    """知見の候補や記事の 1 件に閉じた不正の理由。その 1 件だけを捨てる。応答全体の不正は JournalError で、日の失敗になる。"""
+    """知見の候補や記事の 1 件に限られる不正の理由
+    その 1 件だけを破棄
+    応答全体が不正なら JournalError でその日の処理は失敗
+    """
 
 
 def run(command: list[str], *, timeout: float | None = None, **options: Any) -> subprocess.CompletedProcess:
@@ -125,7 +137,9 @@ def run(command: list[str], *, timeout: float | None = None, **options: Any) -> 
 
 @dataclass
 class Prompt:
-    """利用者が書いた発言。entry の ID で session file の原文へ戻れる。"""
+    """利用者が書いた発言
+    entry の ID からたどれる session file の原文
+    """
 
     id: str
     text: str
@@ -133,7 +147,10 @@ class Prompt:
 
 @dataclass
 class Evidence:
-    """記録に見える一つの発言・応答・操作。source から session file の原文へ戻れ、current が偽なら対象の時間帯より前の背景。"""
+    """記録に残る一つの発言・応答・操作
+    source からたどれる session file の原文
+    current が偽なら対象の時間帯より前の背景
+    """
 
     source: str
     text: str
@@ -151,7 +168,8 @@ class Session:
     last: datetime
     evidence: list[Evidence] = field(default_factory=list)
     prompts: list[Prompt] = field(default_factory=list)
-    # 記憶の project を決める directory。linked worktree の cwd は読む前に消えるため、記録があれば本体の場所
+    # 記憶の project を決める directory
+    # linked worktree の cwd は読み取る前に消えるため記録があれば本体の場所を使用
     project: str = ""
 
 
@@ -359,8 +377,10 @@ def model_diagnostic(stderr: str) -> str:
 
 
 def summarize(options: argparse.Namespace, question: Question, material: str) -> list[Any]:
-    # 記憶を model の入力へ混ぜない。記憶の hook は --no-extensions で読み込まれず、cwd も Git の外に置くので project を決められない。
-    # 一時 directory の場所は TMPDIR で変わるため、work tree の中なら model を呼ばずに止める
+    # model の入力に記憶を混ぜないための呼び出し方
+    # 記憶の hook は --no-extensions により読み込みなし
+    # cwd も Git の外に置くため記憶の project の特定は不可能
+    # 一時 directory の場所は TMPDIR で変わるため work tree の中なら model を呼ばずに停止
     with tempfile.TemporaryDirectory(prefix="agent-journal-") as workdir:
         inside = run(["git", "-C", workdir, "rev-parse", "--is-inside-work-tree"], capture_output=True)
         if inside.returncode == 0:
@@ -372,7 +392,7 @@ def summarize(options: argparse.Namespace, question: Question, material: str) ->
                 "--model", options.model, "--thinking", options.thinking,
                 "--max-time", str(MODEL_TIMEOUT_SECONDS - MODEL_SHUTDOWN_SECONDS),
                 "--output-schema", dump(closed(**{question.key: {"type": "array", "items": question.item}})),
-                # strict では要素 1 件の不正で応答の全体を失う
+                # strict では要素 1 件の不正で応答全体を破棄
                 "--output-schema-mode", "permissive",
                 "--system-prompt", str(question.prompt),
             ],
@@ -529,7 +549,10 @@ def readable(
     options: argparse.Namespace, question: Question, material: str, heading: str, origin: str,
     read: Callable[[list[Any]], list[Any]] = list,
 ) -> list[Any]:
-    """read が読めた答え。読めない答えだけ同じ入力を渡し直し、model が動かない失敗（認証、利用枠、期限）はそのまま伝える"""
+    """read が読めた答え
+    答えが読めない場合だけ同じ入力を再送
+    認証・利用枠・期限が原因で model が動かない場合は失敗をそのまま通知
+    """
     for attempt in range(1, MODEL_ATTEMPTS + 1):
         try:
             return read(summarize(options, question, material))
@@ -586,7 +609,8 @@ def ask(
     options: argparse.Namespace, day: date, question: Question, material: str, grounds: Grounds, origin: str, kind: str
 ) -> tuple[list[Insight], int]:
     items = readable(options, question, material, f"dotfiles-agent-journal: {day}", origin)
-    # 応答全体が読めるなら、不正は候補や記事の 1 件に閉じる。その 1 件だけを捨てて残りを採用する
+    # 応答全体が読める場合は不正の影響を候補や記事の 1 件に限定
+    # 不正な 1 件だけを捨てて残りを採用
     kept: list[Insight] = []
     reasons: list[str] = []
     for item in items:
@@ -632,7 +656,10 @@ def listing(key: str, items: list[dict[str, Any]]) -> str:
 
 
 def arrange(options: argparse.Namespace, day: date, insights: list[Insight]) -> list[list[Insight]]:
-    """候補を主題ごとに、記録の順で分ける。model が挙げない候補は単独の主題とし、どの候補も一つの主題に一度だけ入る"""
+    """記録の順を保ちながら候補を主題ごとに分類
+    model が挙げない候補はそれぞれ単独の主題
+    各候補を一つの主題に一度だけ割り当て
+    """
     material = listing("candidates", [
         {"number": number, "title": insight.title, "finding": insight.finding} for number, insight in enumerate(insights)
     ])
@@ -647,7 +674,10 @@ def arrange(options: argparse.Namespace, day: date, insights: list[Insight]) -> 
 
 
 def packed(subjects: list[list[Insight]]) -> list[list[Insight]]:
-    """一回の入力に収まる組。主題は組をまたがず、一つで上限を超える主題だけを複数の組に分ける"""
+    """一回の入力に収まる組
+    原則として同じ主題は一つの組に集約
+    一つで上限を超える主題だけを複数の組に分割
+    """
     budget = SYNTHESIS_CHARS - len(listing("insights", []))
     groups: list[list[Insight]] = []
     room = 0
@@ -680,7 +710,8 @@ def synthesize(options: argparse.Namespace, day: date, insights: list[Insight]) 
         return [], 0
     groups = packed([insights])
     if len(groups) > 1:
-        # 主題の数に上限はなく、日の全体を一回の入力へ縮めることは保証できない。同じ主題を同じ組に置けば、組ごとの編集で足りる
+        # 主題の数に上限がないため一日分を一回の入力に縮めきれない可能性
+        # 同じ主題を同じ組にまとめれば組ごとの編集で十分
         groups = packed(arrange(options, day, insights))
     articles: list[Insight] = []
     dropped = 0
@@ -733,7 +764,8 @@ def render(
     ]
     if not insights:
         lines += ["", NO_INSIGHTS]
-    # 理由や内訳は stderr にだけ残し、文書には候補と記事ごとの日の合計だけを載せる
+    # 理由や内訳は stderr にだけ記録
+    # 文書には候補と記事に分けてその日の合計件数だけを記載
     dropped = [f"{kind} {count} 件" for kind, count in (("候補", dropped_candidates), ("記事", dropped_articles)) if count]
     if dropped:
         lines += ["", f"検査を通らなかった{'と'.join(dropped)}は採用していない。"]
@@ -751,14 +783,17 @@ def compose(
 
 
 def memory(options: argparse.Namespace, command: str, request: dict | None = None, *arguments: str) -> dict:
-    """dotfiles-memory への一つの要求。保存は runtime と同じ入口を通り、資格情報と個人情報の検査を受ける"""
+    """dotfiles-memory への一つの要求
+    保存時は runtime と同じ入口を通して資格情報と個人情報を検査
+    """
     while True:
         try:
             return run_memory(options, command, request, *arguments)
         except MemoryCommandError as error:
             if error.code != "unavailable" or options.memory_retries == 0:
                 raise
-        # 保存の操作は内容から決まる ID を持つ。届いていた要求を送り直しても記憶は増えない
+        # 内容から決まる保存操作の ID
+        # 届いていた要求の再送で増えない記憶
         options.memory_retries -= 1
         sleep(MEMORY_RETRY_SECONDS)
 
@@ -776,7 +811,7 @@ def run_memory(options: argparse.Namespace, command: str, request: dict | None, 
         raise MemoryCommandError(command, "unavailable", str(error)) from None
     if result.returncode != 0:
         detail = result.stderr.strip()
-        # dotfiles-memory は失敗を `project-memory: <code>: <detail>` の形で書く
+        # dotfiles-memory が出力する `project-memory: <code>: <detail>` 形式のエラーメッセージ
         code = detail.splitlines()[0].removeprefix("project-memory: ").split(":", 1)[0] if detail else ""
         raise MemoryCommandError(command, code, detail[-500:])
     try:
@@ -789,14 +824,15 @@ def run_memory(options: argparse.Namespace, command: str, request: dict | None, 
 
 
 def memory_requests(relative: str, articles: list[Insight], sessions: list[Session]) -> list[dict]:
-    """記事ごとの保存の要求。記事は最初に引いた対象の時間帯の記録の session の project へ入る。
-
-    鍵は日誌の file と記事の順番で、同じ日の作り直しや再実行は同じ記憶を置き換え、増やさない
+    """記事ごとの保存要求
+    記事の保存先は対象の時間帯から最初に引用した記録が属する session の project
+    日誌の file と記事の順番を組み合わせた鍵
+    同じ日の作り直しや再実行では記憶を増やさず同じ記憶を置換
     """
     by_id = {session.id: session for session in sessions}
     requests = []
     for number, article in enumerate(articles, start=1):
-        # 記事は対象の時間帯の引用を必ず持つ（insight_of の検査）
+        # 記事に必ず含まれる対象時間帯の引用（insight_of で検査）
         home = by_id[next(citation for citation in article.evidence if citation.current).source.rsplit("#", 1)[0]]
         locators = []
         for citation in article.evidence:
@@ -842,7 +878,10 @@ def store_memory_state(path: Path, state: dict) -> None:
 
 
 def enqueue_memories(path: Path, state: dict, requests: list[dict]) -> None:
-    """日誌を書く前の保存の予約。書いた後の強制終了でも次の実行が保存する。同じ鍵の古い予約は新しい要求に替える"""
+    """日誌を書く前に保存を予約
+    日誌を書いた後に強制終了しても次の実行で保存
+    同じ鍵の古い予約は新しい要求で置き換え
+    """
     if not requests:
         return
     keys = {request["key"] for request in requests}
@@ -856,9 +895,9 @@ def memory_failure(source: str, error: Exception) -> None:
 
 
 def remember(options: argparse.Namespace, state: dict) -> int:
-    """前の実行の保存の確認と、予約した保存の送信
-
-    戻り値: 失敗の数。処理中の保存は失敗に数えず、次の実行で確かめる
+    """前回の保存結果の確認と予約した保存要求の送信
+    戻り値: 失敗の数
+    処理中の保存は失敗に数えず次の実行で確認
     """
     failures = 0
     waiting = []
@@ -895,7 +934,7 @@ def remember(options: argparse.Namespace, state: dict) -> int:
                 receipt = memory(options, "save", request)
             except MemoryCommandError as error:
                 if error.code == "privacy":
-                    # 資格情報や個人情報に見える記事は送らない。次の実行でも同じ理由で拒まれる
+                    # 資格情報や個人情報に見える記事は次の実行でも同じ理由で拒まれるため送信対象外
                     print(f"memory rejected: {request['source']}: privacy")
                 else:
                     memory_failure(request["source"], error)
@@ -1293,7 +1332,8 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
             print(f"{day}: 生成済みの日誌を commit して公開した")
         else:
             print(f"{day}: commit 済みの日誌を公開した")
-    # 公開の成否に依らず、予約済みの記事を保存する。保存の失敗も job の失敗として残す
+    # 公開の成否にかかわらず予約済みの記事を保存
+    # 保存の失敗も job の失敗として記録
     try:
         memory_failures = remember(options, memory_state)
     except JournalError as error:

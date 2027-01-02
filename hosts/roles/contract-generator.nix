@@ -1,7 +1,7 @@
 { config, pkgs, ... }:
 
 {
-  # 生成物が固定した依存の版が registry で取り下げられても、準備の入力は変わらない。
+  # 生成物が固定した依存の版が registry で取り下げられても変わらない準備の入力
   dotfiles.toolchain.projectChecks.contract-generator-registry = {
     description = "contract-generator の生成物が固定する依存の取り下げの照合";
     directory = "${config.dotfiles.workstation.homeDir}/projects/libraries/contract-generator";

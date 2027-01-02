@@ -8,7 +8,8 @@
   util-linux,
 }:
 
-# 必要時だけ前景で起動する。常駐 service、AppHost、container は持たない
+# 必要なときだけの前景での起動
+# 常駐 service・AppHost・container を持たない構成
 writeShellApplication {
   name = "aspire-dashboard";
   runtimeInputs = [

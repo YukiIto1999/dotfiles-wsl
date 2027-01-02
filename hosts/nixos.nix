@@ -8,7 +8,8 @@
   dotfiles = {
     toolchain = {
       tcsOcrReleaseSigning = true;
-      # ARG の調査と道具は IWASHI08 の repository に置き、作者も IWASHI08 にそろえる。
+      # ARG の調査と道具の置き場所は IWASHI08 の repository
+      # 作者も IWASHI08 に統一
       git.scopedIdentities.arg = [
         "~/workspace/arg/"
         "~/projects/personal/arg-capture/"
@@ -18,7 +19,7 @@
       gpuReranking = true;
       journal = {
         enable = true;
-        # 既存の日誌のファイル名には Windows のコンピューター名を使っている。
+        # 既存の日誌のファイル名に使われる Windows のコンピューター名
         machineName = "y-itoh";
       };
       harvest.enable = true;

@@ -11,13 +11,14 @@ let
   unstable = inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system};
   mkNpmMcp = pkgs.callPackage ./mk-npm.nix { };
   inherit (pkgs) chromium;
-  # project に依らない server は cwd を固定し、OMP が全 project の session で一つの process を共有できるようにする
+  # project に依らない server では OMP が全 project の session で一つの process を共有できるよう cwd を固定
   shared = {
     cwd = cfg.workstation.homeDir;
   };
   stdio = command: shared // { command = toString command; };
 
-  # 起動の時点で sops の file から token を読む。token は mcp.json にも store にも載せない
+  # 起動時に sops の file から読む token
+  # token は mcp.json にも store にも保存不可
   github =
     account:
     pkgs.writeShellScript "github-mcp-${account}" ''
@@ -40,10 +41,12 @@ let
     lockFile = ./chrome-devtools/package-lock.json;
     npmDepsHash = "sha256-f2NTg/ijemxWlSpVranPCYQo11N4hcj1uW0KAt1ZCOw=";
   };
-  # trace と screenshot の書き出し先。agent が後から読むため session をまたいで残す。
-  # OMP は server を共有 daemon の環境で起動する。omp の package の wrapper から起動した session と、それが始めた daemon は
-  # LD_LIBRARY_PATH を持ち、別の glibc で build された library を Chromium が読んで起動できなかったため外す
-  # （mcp.json の env に空の値を書いても OMP は上書きしない。2026-11-26 の実測）
+  # trace と screenshot の書き出し先
+  # agent が後から読めるよう session をまたいで保持
+  # OMP は共有 daemon の環境で server を起動
+  # omp の package の wrapper から起動した session とそれが始めた daemon の環境には LD_LIBRARY_PATH が存在
+  # 別の glibc で build された library を Chromium が読み込んで起動に失敗するため LD_LIBRARY_PATH を除外
+  # mcp.json の env に空の値を書いても OMP は上書きしないことを実測で確認（2026-11-26）
   chromeDevtools = pkgs.writeShellScript "chrome-devtools-mcp" ''
     unset LD_LIBRARY_PATH
     root="''${XDG_RUNTIME_DIR:-/tmp}/chrome-devtools-mcp"

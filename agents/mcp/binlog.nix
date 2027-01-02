@@ -14,7 +14,7 @@ let
   assembly = "${source}/share/nuget/packages/${pname}/${version}/tools/net10.0/any/Microsoft.AITools.BinlogMcp.dll";
 in
 writeShellScriptBin "binlog-mcp" ''
-  # .NET Generic Host が作業ディレクトリ全体を監視するため、project の directory で起動しない
+  # .NET Generic Host が作業ディレクトリ全体を監視するため project の directory での起動は不可
   directory="''${XDG_RUNTIME_DIR:-/tmp}/binlog-mcp"
   mkdir -p -m 0700 -- "$directory"
   cd -- "$directory" || exit 1

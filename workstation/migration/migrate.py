@@ -1,4 +1,4 @@
-"""OMP の会話記録か解説資料だけを、別 PC の同じ位置へ移す。"""
+"""OMP の会話記録か解説資料だけを別 PC の同じ位置へ移行"""
 
 import argparse
 from contextlib import nullcontext
@@ -57,7 +57,7 @@ def snapshot(root: Path, kind: str, omit_links: bool):
             if info.st_uid != os.geteuid():
                 raise ValueError(f"所有者が違います: {path}")
             if stat.S_ISDIR(info.st_mode):
-                # project 直下と、会話記録と同じ名前のサブエージェント用ディレクトリだけをたどる。
+                # 走査対象を project 直下のディレクトリと会話記録と同名のサブエージェント用ディレクトリに限定
                 if (kind == "explainers" or directory == root
                         or item.with_name(item.name + ".jsonl").is_file(follow_symlinks=False)):
                     visit(item)
@@ -100,7 +100,7 @@ def digest(stream, path: Path, kind: str, output=None) -> str:
 
 
 def manifest(kind, records) -> bytes:
-    # 最終項目を必須にし、途中までの tar を完全な移行元として扱わない。
+    # 途中までの tar を完全な移行元とみなさないために最終項目を必須化
     return json.dumps([kind, records], separators=(",", ":")).encode()
 
 
@@ -143,7 +143,7 @@ def export(root, options):
         raise ValueError("移行元の外に書き出してください。")
     if not options.apply:
         return write_files(root, options.kind, options.omit_unsafe_links, None)
-    # 同じ媒体の一時ファイルを完成させ、既存の名前を置き換えずに公開する。
+    # 同じ媒体上で一時ファイルを完成させてから既存の名前を置き換えずに公開
     with tempfile.NamedTemporaryFile(dir=bundle.parent) as output:
         with tarfile.open(fileobj=output, mode="w:") as archive:
             records = write_files(root, options.kind, options.omit_unsafe_links, archive)
@@ -172,7 +172,7 @@ def read_files(archive, kind: str, staging: Path | None):
                     for folder in directories
                 ):
                     raise ValueError("親の会話記録がありません。")
-                # tarfile が書いた終端とブロック境界までの詰め物も確認する。
+                # tarfile が書いた終端とブロック境界までの詰め物も確認
                 archive.fileobj.seek(archive.offset)
                 padding = 1024 + (-(archive.offset + 1024) % tarfile.RECORDSIZE)
                 if archive.fileobj.read(padding + 1) != bytes(padding):
@@ -185,7 +185,8 @@ def read_files(archive, kind: str, staging: Path | None):
                 raise ValueError(f"対象が違うか、項目が重複しています: {member.name!r}")
             names.add(path)
             directories.update(path.parents)
-            # tar のリンク、権限、所有者を使わず、専用の空ディレクトリで通常ファイルを新規作成する。
+            # 専用の空ディレクトリに通常ファイルを新規作成
+            # tar のリンク・権限・所有者は不使用
             if staging is None:
                 checksum = digest(stream, path, kind)
             else:

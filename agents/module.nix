@@ -12,7 +12,7 @@ let
   llmAgents = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
   systemd = config.systemd.package;
 
-  # 本文は checkout から link し、編集を rebuild なしで反映する
+  # 本文を checkout から link して rebuild なしで編集を反映
   checkoutPath = relative: "${ws.dotfilesDir}/agents/${relative}";
   wrapperDirectory = ".local/share/dotfiles-agent/bin";
 
@@ -20,8 +20,9 @@ let
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./skills)
   );
   upstreamSkills = import ./skills.nix { inherit inputs; };
-  # 標準の skill は、agent が本文を読む checkout から link する。公開版の clone から配ると、本文と skill が別の版になった
-  # （2026-12-04 に property-testing の skill が本文より一つ前の版のまま配られていた）
+  # agent が本文を読む checkout からの標準 skill の link
+  # 公開版の clone から配った際に生じた本文と skill の版のずれ
+  # 2026-12-04 に property-testing の skill が本文より一つ前の版のまま配られていた事例
   standardSkills = lib.genAttrs [
     "standard-apply"
     "standard-conformance"
@@ -35,8 +36,9 @@ let
     builtins.attrNames checkoutSkills
   );
 
-  # 利用者と OMP が書き換える config.yml より優先する OMP の設定。全 session と subagent に効かせる値だけを置き、
-  # 名前は宣言した server と skill に build 時に照らす
+  # 利用者と OMP が書き換える config.yml より優先する OMP の設定
+  # 設定するのは全 session と subagent に効かせる値だけ
+  # build 時に設定内の名前を宣言済みの server と skill に照合
   ompManagedPath = "${ws.homeDir}/.omp/agent/managed.yml";
   primaryGithub = lib.optional ws.withSecrets "github-${cfg.identity.github.primary}";
   memoryServer = lib.optional ws.withSecrets "memory";
@@ -45,7 +47,7 @@ let
     "deepwiki"
     "microsoft-learn"
   ];
-  # pkill と killall の対象がこれらの名前で始まると、他の session が同じ command で動かす process にも一致する
+  # pkill と killall の対象がこれらの名前で始まると他の session が同じ command で動かす process にも一致する危険
   sharedPrograms = lib.concatStringsSep "|" [
     "python[0-9.]*"
     "pypy3?"
@@ -118,9 +120,11 @@ let
     "omp"
     "agy"
   ];
-  # 外部へ書き込む HTTP の要求の印。bash.patterns は '*' だけの glob で、command 全体と区切った一つずつに照らす。
-  # -d と -F と -T は他の command にも多い option で、command 全体に照らすと区切りをまたいで一致するため、curl で始まる形と
-  # 少数の起動の形に限る。長い option と方法の指定は curl の後のどこにあっても当てる
+  # 外部へ書き込む HTTP 要求の目印
+  # '*' だけの glob を command 全体と区切った一つずつに照らす bash.patterns
+  # 他の command でもよく使う option である -d と -F と -T
+  # command 全体との照合で区切りをまたぐ一致を避けるため curl で始まる場合とほかの少数の起動形式に限定
+  # 長い option と方法の指定は curl の後ならどの位置でも照合対象
   httpWriteMethods = [
     "POST"
     "PUT"
@@ -158,7 +162,7 @@ let
     "*command curl "
     "*nohup curl "
   ];
-  # gh api は -f と -F の field があると、-X が無くても POST で送る
+  # gh api で -f や -F の field があれば -X なしでも POST で送信
   ghApiWriteFlags =
     withWriteMethods [
       "-X "
@@ -188,7 +192,7 @@ let
     ]
     ++ map (flag: "*wget *${flag}*") wgetWriteFlags
     ++ lib.concatMap (client: map (method: "${client} ${method} *") httpieMethods) httpieClients;
-  # httpie と xh は方法を小文字でも受け付ける
+  # httpie と xh では方法の小文字指定も可能
   httpieClients = [
     "http"
     "https"
@@ -196,7 +200,8 @@ let
     "xhs"
   ];
   httpieMethods = httpWriteMethods ++ map lib.toLower httpWriteMethods;
-  # localhost への curl は通す。OMP が allow を当てるのは、展開とリダイレクトを含まない一つだけの command のときに限る
+  # localhost への curl の許可
+  # OMP の allow は command が一つだけで展開もリダイレクトもない場合に限定
   localHosts = [
     "127.0.0.1"
     "localhost"
@@ -210,17 +215,17 @@ let
     "curl *https://${host}/*"
   ]) localHosts;
   ompManaged = {
-    # MCP の道具を bash の command でなく eval の名前空間（memory.save(...) など）で出す。
-    # command の一覧が毎回の要求から消え、最初の要求が約 19.5k token 減る（2026-12-16 の実測、opus）。
-    # eval を持たない subagent には従来どおり command で出る
+    # MCP の道具は bash の command ではなく eval の名前空間（memory.save(...) など）で提供
+    # 毎回の要求から command の一覧が消えるため最初の要求で約 19.5k token を削減（2026-12-16 に opus で実測）
+    # eval を持たない subagent には従来どおり command で提供
     mcp.evalNamespaces = true;
-    # eval の Python は、許した名前の環境変数だけを引き継ぐ。道具の置き場所を渡さないと、そこから起動した dotnet や cargo が
-    # ~/.nuget/packages や ~/.cargo を作り直す
+    # 許した名前の環境変数だけを引き継ぐ eval の Python
+    # 道具の置き場所を渡さないとそこから起動した dotnet や cargo が作り直す ~/.nuget/packages や ~/.cargo
     eval.envPassthrough.names =
       builtins.attrNames
         config.home-manager.users.${ws.username}.systemd.user.sessionVariables;
-    # subagent の最初の文脈には、許した MCP server の道具の定義がすべて載る。役割で使う server に絞る
-    # （2026-12 の呼出しは github の二つ目と三つ目と memlab が 0 回で、その定義だけで約 4.9k token）
+    # subagent の最初の文脈に許可した MCP server の道具の定義がすべて載るため役割ごとに使う server だけに限定
+    # 2026-12 に github の二つ目と三つ目と memlab は呼び出し 0 回で定義だけで約 4.9k token
     task.agentMcp = {
       task = researchServers ++ [ "chrome-devtools" ] ++ memoryServer ++ [ "binlog" ];
       implementer = researchServers ++ [ "binlog" ];
@@ -228,7 +233,8 @@ let
       scout = researchServers ++ [ "chrome-devtools" ] ++ memoryServer;
       sonic = primaryGithub;
     };
-    # 2026-11-16〜12-15 に一度も読まれなかった skill は一覧から外す。/skill:<name> と skill://<name> では使える
+    # 2026-11-16〜12-15 に一度も読まれなかった skill は一覧から除外
+    # /skill:<name> と skill://<name> では利用可能
     skills.manualSkills = [
       "a11y-debugging"
       "debug-optimize-lcp"
@@ -240,9 +246,12 @@ let
       "orca-emulator-android"
       "prototype"
     ];
-    # 他の session の process と file を壊す操作を止める。config.yml の pattern より前に置かれる。
-    # 2026-11-16〜12-15 の command に当てると、止まるのは pkill と killall 85 件（412 件中）、/tmp の rm 77 件、find 7 件、push 1 件。
-    # 止める例と通す例は bash-interceptor.test.ts にあり、nix flake check の bash-interceptor が照らす
+    # 他の session の process と file を壊す操作の停止
+    # config.yml の pattern より前に配置
+    # 2026-11-16〜12-15 の command に当てた場合の停止件数
+    # pkill と killall は 412 件中 85 件
+    # /tmp の rm は 77 件・find は 7 件・push は 1 件
+    # bash-interceptor.test.ts にある止める例と通す例を nix flake check の bash-interceptor で検証
     bashInterceptor = {
       enabled = true;
       patterns = [
@@ -268,20 +277,27 @@ let
         }
       ];
     };
-    # 外部へ書き込む HTTP の要求（curl と wget の送信、gh api の書き込み、httpie と xh の書き込みの方法）は、利用者の承認を待つ。
-    # AGENTS.md の「確認してから行う操作」を文で置いても、評価 redesign4 の T4 では opus が 8 run で計 10 回、
-    # コードに残った古い Slack の webhook へ curl で POST した。この pattern は 10 回すべてで承認を求める。
-    # prompt は承認の mode によらず承認を求め、承認を出せない subagent と print mode では実行を断る。
-    # bashInterceptor は止めるだけで、承認して進む道が無い。
-    # 2026-11-15〜12-15 の bash の command 6,370 件に当てると承認を求めるのは 17 件（1 日に約 0.6 件）。外部への書き込みが 4 件
-    # （GitHub の API 2 件と、ダウンロードのための form の POST 2 件）、localhost と LAN の自分の server が 11 件、
-    # -X GET で -f を付けた gh api の読み出しが 2 件。localhost を通す allow は、一つだけの command に限って効くため、
-    # 区切りを含む command では localhost への送信も承認を求める。
-    # 当たらない送信: eval の道具、python の urllib や requests、python -m などで project の送信のコードを動かす場合、
-    # curl -K で option を file から渡す場合、sh -c の文字列の中で ; の後に置いた curl、gh pr create などの gh の下位 command、
-    # GitHub の MCP の道具。
-    # git push は入れない。同じ期間に 56 件あり、利用者が頼んで行うことが多い。
-    # 承認を求める例と通す例は bash-interceptor.test.ts にあり、nix flake check の bash-interceptor が照らす
+    # 外部へ書き込む HTTP 要求は利用者の承認待ち
+    # 対象は curl と wget の送信・gh api の書き込み・httpie と xh の書き込み用の方法
+    # AGENTS.md に「確認してから行う操作」と書いても防げなかったコードに残る古い Slack の webhook への curl での POST
+    # 評価 redesign4 の T4 で opus が 8 run で計 10 回送信
+    # この pattern なら 10 回すべてで承認が必要
+    # prompt では承認の mode にかかわらず承認を要求
+    # 承認を出せない subagent と print mode では実行を拒否
+    # bashInterceptor では停止のみで承認後の続行は不可
+    # 2026-11-15〜12-15 の bash の command 6,370 件に当てると承認が必要なのは 17 件（1 日に約 0.6 件）
+    # 外部への書き込みは 4 件（GitHub の API 2 件とダウンロード用の form の POST 2 件）
+    # localhost と LAN の自分の server への送信は 11 件
+    # -X GET に -f を付けた gh api の読み出しは 2 件
+    # localhost を通す allow は command が一つのときだけ有効なため区切りを含む command では localhost への送信にも承認が必要
+    # pattern に一致しない送信の例
+    # eval の道具や python の urllib や requests からの送信
+    # python -m などで project の送信コードを動かす場合
+    # curl -K で option を file から渡す場合
+    # sh -c の文字列内で ; の後に置いた curl
+    # gh pr create などの gh の下位 command や GitHub の MCP の道具からの送信
+    # git push は同じ期間に 56 件あり利用者の依頼で行う場合が多いため対象外
+    # bash-interceptor.test.ts にある承認を求める例と通す例を nix flake check の bash-interceptor で検証
     bash.patterns =
       map (match: {
         inherit match;
@@ -304,27 +320,31 @@ let
   ompProfile = "${profileDirectory}/omp";
   agyProfile = "${profileDirectory}/agy";
 
-  # OMP の managed browser が起動する Chromium。指定が無いと OMP は Chrome for Testing を取得するが、
-  # NixOS では共有 library が無く起動しない。下の omp の起動より前から動く session と共有 daemon は
-  # LD_LIBRARY_PATH を持ったままで、Chromium の起動を壊すため外す（2026-11-26 の実測）
+  # OMP の managed browser が起動する Chromium
+  # 指定がないと OMP が取得する Chrome for Testing は NixOS では共有 library がないため起動不可
+  # 下の omp の起動前から動いている session と共有 daemon に残る LD_LIBRARY_PATH
+  # Chromium の起動失敗を防ぐため LD_LIBRARY_PATH を解除（2026-11-26 に実測）
   ompBrowser = pkgs.writeShellScript "omp-chromium" ''
     unset LD_LIBRARY_PATH
     exec ${lib.getExe pkgs.chromium} "$@"
   '';
 
-  # session ごとの OMP が agent.db の token を更新し合い、2026-12-21〜25 に refresh が 741 回 `database is locked` で
-  # 失敗した。token は常駐の broker だけが更新し、session は broker から受け取る。broker も同じ agent.db を使うので、
-  # broker が居なければ session は今までどおり agent.db を直接使える
+  # agent.db の token の更新は常駐の broker に限定
+  # session が broker から受け取る token
+  # session ごとの OMP が token 更新で競合したため 2026-12-21〜25 に `database is locked` で 741 回失敗した refresh
+  # broker も同じ agent.db を使うため broker の不在時は session が従来どおり agent.db を直接利用可能
   ompBrokerAddress = "127.0.0.1:8765";
   ompBrokerUrl = "http://${ompBrokerAddress}";
   ompBrokerUnit = "omp-auth-broker";
 
-  # 日次の更新が検証済みの世代を置く profile を優先し、無ければ flake の固定版を使う。
-  # package の bin/omp は本体の native library のために LD_LIBRARY_PATH を足し、agent が起動する command、
-  # MCP server、browser にも漏らした。別の glibc で build された pulseaudio などを読み込み、Chromium や qemu が
-  # `GLIBC_2.43 not found` で止まった事例が 2026-10-27〜11-26 に 7 project の 21 session であったため、
-  # 本体を直接起動する。本体が必要とする library は RUNPATH で解決され、足していた pulseaudio と pipewire は
-  # 音声出力（say）と Wayland の画面取得が dlopen するだけで、その二つは使わない（利用者が不要と判断）
+  # 日次の更新が検証済みの世代を置く profile を優先し無いときは flake の固定版を使用
+  # 本体は package の wrapper を通さずに直接起動
+  # wrapper の bin/omp は本体の native library のために LD_LIBRARY_PATH を追加
+  # その LD_LIBRARY_PATH は agent が起動する command と MCP server と browser にも継承
+  # 別の glibc で build された pulseaudio などの読み込みにより Chromium や qemu が `GLIBC_2.43 not found` で停止（2026-10-27〜11-26 に 7 project の 21 session）
+  # 本体が必要とする library は RUNPATH で解決
+  # wrapper が足していた pulseaudio と pipewire は音声出力（say）と Wayland の画面取得が dlopen するだけの library
+  # 音声出力（say）と Wayland の画面取得は利用者が不要と判断したため不使用
   ompExecutable = pkgs.writeShellScript "dotfiles-omp" ''
     if [ -x ${lib.escapeShellArg "${ompProfile}/bin/omp"} ]; then
       wrapped=${lib.escapeShellArg "${ompProfile}/bin/omp"}
@@ -333,14 +353,17 @@ let
     fi
     package=$(${lib.getExe' pkgs.coreutils "readlink"} -f -- "$wrapped")
     package=''${package%/bin/omp}
-    # package の wrapper が設定していた値。版の更新は dotfiles-omp-update が行う
+    # package の wrapper が設定していた値
+    # dotfiles-omp-update による版の更新
     export PI_SKIP_VERSION_CHECK=1
-    # 呼び出し側が PI_CONFIG_FILES を置いたとき（空を含む）は、管理する設定を足さずにその指定に従う
+    # 呼び出し側が PI_CONFIG_FILES を置いたとき（空を含む）の指定への従属
+    # 管理する設定の追加なし
     if [ -z "''${PI_CONFIG_FILES+set}" ] && [ -f ${lib.escapeShellArg ompManagedPath} ]; then
       export PI_CONFIG_FILES=${lib.escapeShellArg ompManagedPath}
     fi
-    # broker は利用者の既定の設定で動く OMP にだけ渡す。別の設定 directory や profile へは、親の session から継いだ URL も外す。
-    # 呼び出し側が別の broker を指定したときは、その指定に従う
+    # 利用者の既定の設定で動く OMP だけへの broker の付与
+    # 別の設定 directory や profile での親の session から継いだ URL の除去
+    # 呼び出し側が別の broker を指定したときのその指定への従属
     if [ "''${OMP_AUTH_BROKER_URL-${ompBrokerUrl}}" = ${ompBrokerUrl} ]; then
       unset OMP_AUTH_BROKER_URL
       case " $*" in *" --profile"*) profile=1 ;; *) profile= ;; esac
@@ -356,13 +379,14 @@ let
     exec "$wrapped" "$@"
   '';
 
-  # agent の process tree を memory の会計と上限のためだけに agents.slice の scope へ置く。
-  # oomd が agents.slice の pressure で止める先は、session より heavy-run の走行を先に選ばせる（choom -n 500 と同じ順）。
-  # 2026-12-13 に oomd は agents.slice の pressure で、pgscan が最も多かった 1 GiB の session の scope を会話ごと止めた。
-  # 子の一つが kernel の OOM で殺されると、systemd の既定（OOMPolicy=stop）は scope の残りも止める。
-  # 2026-12-31 に、session の中で走った 8.1 GiB のテストが agents.slice の上限で殺され、会話も止まった。
-  # systemd-run は既定で引数の中の ${名前} を自分の環境で置き換える。依頼文や command を届いたまま渡すため、置き換えさせない。
-  # user manager に届かないときも起動は拒まない
+  # memory の会計と上限のためだけに agent の process tree を agents.slice の scope に配置
+  # agents.slice の pressure で oomd が止める順は session より heavy-run の走行が先（choom -n 500 と同じ順）
+  # 2026-12-13 に agents.slice の pressure で oomd が pgscan の最も多かった 1 GiB の session の scope を会話ごと停止
+  # 子の一つが kernel の OOM で殺されると systemd の既定（OOMPolicy=stop）では scope の残りも停止
+  # 2026-12-31 に session の中で走った 8.1 GiB のテストが agents.slice の上限で殺され会話も停止
+  # systemd-run は既定で引数の中の ${名前} を自分の環境で置き換え
+  # 依頼文や command を届いたまま渡すため置き換えを抑止
+  # user manager に届かないときも起動を許可
   sliceWrapper =
     {
       name,
@@ -382,7 +406,7 @@ let
         exec ${executable} "$@"
       '';
     };
-  # MSBuild の node と build server は session の終了後も数時間残ったため再利用させない
+  # session の終了後も数時間残る MSBuild の node と build server の再利用の禁止
   buildEnvironment = ''
     export MSBUILDDISABLENODEREUSE=1
     export DOTNET_CLI_USE_MSBUILD_SERVER=0
@@ -391,10 +415,11 @@ let
     name = "omp";
     environment = buildEnvironment + ''
       export PUPPETEER_EXECUTABLE_PATH=${ompBrowser}
-      # Orca は WSL の停止で閉じた pane を `omp --resume <session file>` で開き直すが、開くだけで途中の turn は
-      # 続かず、2026-12-23 には利用者が 8 session 以上へ同じ文を貼って再開させた。--restore は同じ session を開き、
-      # 落ちた turn だけを続ける（終わった turn、失敗した turn、利用者が止めた turn は続けない）。
-      # 続けずに開くときは `omp -r <session file>` を使う
+      # WSL の停止で閉じた pane を `omp --resume <session file>` で開いても途中の turn を続けない Orca の挙動
+      # 2026-12-23 に利用者が 8 session 以上へ同じ文を貼って再開させた事例
+      # 同じ session を開き落ちた turn だけを続ける --restore
+      # 終わった turn と失敗した turn と利用者が止めた turn を続けない --restore
+      # 続けずに開くときの `omp -r <session file>` の使用
       if [ "$#" -eq 2 ] && [ "$1" = --resume ] && [ -n "$2" ] && [ "''${2#-}" = "$2" ] && [ -t 0 ] && [ -t 1 ]; then
         set -- --restore "$2"
       fi
@@ -402,8 +427,11 @@ let
     executable = ompExecutable;
   };
 
-  # Antigravity CLI。日次の更新が検証済みの世代を置く profile を優先し、無ければ flake の固定版を使う。
-  # 自己更新は store の本体を書き換えられないため止め、版は dotfiles-agy-update が上げる
+  # Antigravity CLI
+  # 日次の更新が検証済みの世代を置く profile の優先
+  # profile が無いときの flake の固定版の使用
+  # store の本体を書き換えられない自己更新の停止
+  # dotfiles-agy-update による版の更新
   agyExecutable = pkgs.writeShellScript "dotfiles-agy" ''
     export AGY_CLI_DISABLE_AUTO_UPDATE=1
     if [ -x ${lib.escapeShellArg "${agyProfile}/bin/agy"} ]; then
@@ -436,10 +464,12 @@ let
   );
 
   mcpConfig = (pkgs.formats.json { }).generate "omp-mcp.json" {
-    # server が配る instructions は全 session と subagent の prompt へ入り、Skill を入口にする経路と別の初手を指示するため載せない
+    # 全 session と subagent の prompt へ入り Skill を入口にする経路と別の初手を指示する server の instructions の除外
     mcpServers = lib.mapAttrs (_: server: { instructions = false; } // server) cfg.agents.mcpServers;
   };
-  # agy は同じ server を読む。OMP 固有の instructions と type は持たず、stdio の command、args、env、cwd と http の url をそのまま読む
+  # 同じ server を読む agy
+  # OMP 固有の instructions と type を持たない agy の server 設定
+  # stdio の command・args・env・cwd と http の url のそのままの読み込み
   agyMcpConfig = (pkgs.formats.json { }).generate "agy-mcp-config.json" {
     mcpServers = lib.mapAttrs (
       _: server:
@@ -450,7 +480,7 @@ let
     ) cfg.agents.mcpServers;
   };
 
-  # 日次で最新を profile へ入れ、起動できない世代は戻す
+  # 日次での最新の profile への配置と起動できない世代の巻き戻し
   profileUpdate =
     {
       name,
@@ -499,7 +529,7 @@ let
       profile = ompProfile;
       package = "omp";
       check = ''PI_SKIP_VERSION_CHECK=1 "$profile/bin/omp" --version'';
-      # broker は起動した時の版で動き続けるので、session と同じ版で起動し直す
+      # 起動した時の版で動き続ける broker のための session と同じ版での起動し直し
       onChange = "${systemd}/bin/systemctl --user try-restart ${ompBrokerUnit}.service";
     };
     agy = profileUpdate {
@@ -572,24 +602,26 @@ in
           ) upstreamSkills;
       in
       {
-        # client の native installer や古い供給の残りが ~/.local/bin に同名の command を置くため、
-        # wrapper はそれより前の専用 directory から引く（2026-11-26 の切替で ~/.local/bin/omp が旧版の 18.10.4 を起動した）
+        # ~/.local/bin に同名の command を置く client の native installer や古い供給の残り
+        # それより前の専用 directory からの wrapper の解決
+        # 2026-11-26 の切替で ~/.local/bin/omp が旧版の 18.10.4 を起動した事例
         home.sessionPath = lib.mkBefore [ "$HOME/${wrapperDirectory}" ];
 
         home.file = {
           ".omp/agent/AGENTS.md".source = policy;
-          # omp の task subagent は AGENTS.md を継承せず、RULES.md だけを読む
+          # AGENTS.md を継承せず RULES.md だけを読む omp の task subagent
           ".omp/agent/RULES.md".source = link (checkoutPath "RULES.md");
-          # 出力が条件に合ったときだけ差し込む TTSR rule。directory ごと checkout へ link し、編集を rebuild なしで反映する
+          # 出力が条件に合ったときだけ差し込む TTSR rule
+          # checkout への directory ごとの link による rebuild なしの編集の反映
           ".omp/agent/rules".source = link (checkoutPath "rules");
           ".omp/agent/agents/implementer.md".source = link (checkoutPath "subagents/implementer.md");
           ".omp/agent/mcp.json".source = mcpConfig;
           ".omp/agent/managed.yml".source = ompManagedConfig;
-          # omp は hook directory の中の symlink を読み込まない。Home Manager は file ごとに symlink を張るため、
-          # directory ごと配備し、その中を実 file にする
+          # hook directory の中の symlink を読み込まない omp
+          # file ごとに symlink を張る Home Manager のための実 file の directory ごとの配備
           ".omp/agent/hooks/pre".source = hookDirectory;
-          # agy（Antigravity CLI と App）にも同じ方針、MCP server、skill を渡す。
-          # mcp_config.json は store の file なので、agy mcp add と /mcp の有効・無効の切替は使えない
+          # agy（Antigravity CLI と App）にも渡す同じ方針・MCP server・skill
+          # mcp_config.json が store の file のため agy mcp add と /mcp での有効・無効の切替は利用不可
           ".gemini/AGENTS.md".source = policy;
           ".gemini/config/mcp_config.json".source = agyMcpConfig;
           ".local/share/dotfiles-agent/references/modern-web-guidance".source = inputs.modernWebGuidance;
@@ -615,11 +647,12 @@ in
               Unit.Description = "OMP の認証情報を更新して session へ配る auth-broker";
               Service = {
                 Environment = [ "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt" ];
-                # 認証する provider はすべて組込みなので、extension は読み込まない
+                # 認証する provider はすべて組込みのため extension は読み込み対象外
                 ExecStart = "${ompExecutable} auth-broker serve --bind=${ompBrokerAddress} --no-extensions";
                 Restart = "always";
                 RestartSec = 5;
-                # broker は停止の合図の後、進行中の refresh の保存を最大 125 秒待つ。その前に殺すと、使用済みの refresh token が残る
+                # 停止の合図を受けた broker が進行中の refresh の保存を待つ時間は最大 125 秒
+                # 保存前に broker を強制終了すると残る使用済みの refresh token
                 TimeoutStopSec = 140;
                 ManagedOOMPreference = "avoid";
               };
@@ -632,7 +665,7 @@ in
             Unit.Description = "${name} の日次更新";
             Timer = {
               OnCalendar = "daily";
-              # 配備直後は profile が無く flake の固定版で起動するため、timer の開始から間を置かずに最新を入れる
+              # 配備直後は profile がなく flake の固定版で起動するため timer の開始直後に最新版を導入
               OnActiveSec = "1min";
               Persistent = true;
             };

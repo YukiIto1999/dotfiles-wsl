@@ -25,7 +25,8 @@ let
     builtins.filter (id: lib.count (candidate: candidate == id) selection > 1) selection
   );
 
-  # 採用した registry の定義だけを渡す。未知 ID と重複は、package と client 設定へ渡る前にここで拒否する
+  # 採用した registry の定義だけの受け渡し
+  # package と client 設定に渡す前にここで未知の ID と重複を拒否
   selectedLsp =
     assert lib.assertMsg (unknownSelection == [ ]) (
       "dotfiles.toolchain.enabledLsp references unregistered language servers: "
@@ -71,7 +72,7 @@ in
     ./project-checks/module.nix
   ];
 
-  # 責務を持つ unit が所有しない、全 project 横断で使う実行ファイル
+  # 担当の unit が所有しない全 project 共通の実行ファイル
   options.dotfiles.toolchain.packages = lib.mkOption {
     type = lib.types.attrsOf lib.types.package;
     default = { };
@@ -85,14 +86,17 @@ in
     description = "この host が採用する language server ID。`dotfiles.toolchain.lspRegistry` に登録済みの ID を重複なく選び、空も許す。既定は登録済みの全 server。";
   };
 
-  # 登録は採用と別に持つ。ここに載せるだけでは package も client 設定も配備しない
+  # 登録と採用の分離
+  # ここに登録しただけでは package も client 設定も配備の対象外
   options.dotfiles.toolchain.lspRegistry = lib.mkOption {
     type = lib.types.attrsOf lspServer;
     internal = true;
     description = "登録済みの language server。対象言語は checkout の実測で決める。";
   };
 
-  # language server の binary。登録形式は各 CLI が持ち、PATH への配置はここが持つ
+  # language server の binary
+  # 各 CLI が管理する登録形式
+  # ここで行う PATH への配置
   options.dotfiles.toolchain.lsp = lib.mkOption {
     type = lib.types.attrsOf lspServer;
     readOnly = true;
@@ -100,7 +104,8 @@ in
     description = "AI CLI が接続し、PATH へ置く language server。`enabledLsp` が選んだ登録だけを持つ。";
   };
 
-  # 使用量と、解決すべき symbol と型を持つかで選ぶ。file 数が多くても HTML と CSS は採らない
+  # 選択の基準は使用量と解決すべき symbol・型の有無
+  # file 数が多くても HTML と CSS は採用の対象外
   config.dotfiles.toolchain.lspRegistry = {
     csharp = {
       package = pkgs.roslyn-ls;
@@ -154,9 +159,9 @@ in
       package = pkgs.rust-analyzer;
       command = "rust-analyzer";
       extensions.".rs" = "rust";
-      # 既定では workspace の build script と proc macro を実行する。
-      # 信頼しない checkout を開いた時点でコード実行になるため止める。
-      # initializationOptions は rust-analyzer. の接頭辞を取らない
+      # 既定で実行される workspace の build script と proc macro
+      # 信頼しない checkout を開いた時点でコードが実行されるため両方とも無効化
+      # 接頭辞 rust-analyzer. を取らない initializationOptions
       initializationOptions = {
         cargo.buildScripts.enable = false;
         procMacro.enable = false;
@@ -199,7 +204,8 @@ in
     nix-locate = pkgs.callPackage ./package/nix-locate.nix { };
     devenv = self.inputs.devenv.packages.${pkgs.stdenv.hostPlatform.system}.default;
     inherit (dotnetDiagnostics) dotnet-counters dotnet-trace dotnet-stack;
-    # 必要時だけ前景で起動する Aspire Dashboard。起動ごとの資格情報と一時データは aspire-dashboard が持つ
+    # 必要時だけ前景で起動する Aspire Dashboard
+    # aspire-dashboard が保持する起動ごとの資格情報と一時データ
     aspire-cli = aspireCli;
     aspire-dashboard = pkgs.callPackage ./package/aspire-dashboard.nix { inherit aspireCli; };
     # 採用した版より古い版を stable が持つため pkgs からの供給は不可
@@ -228,7 +234,8 @@ in
       statix
       deadnix
       treefmt
-      # 構文 pattern の検索と一括書き換え、pattern は自分で書く
+      # 構文 pattern の検索と一括書き換え
+      # 自分で書く pattern
       ast-grep
       # 環境の観測と実行
       btop

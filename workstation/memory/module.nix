@@ -80,17 +80,19 @@ in
       };
     };
     agents = {
-      # 2026-11-26 の計測では、agents.slice の page cache が上限（当時 70%）で回収され続け、上限到達の回収は毎分約680回、
-      # 回収した file page の読み直しは約5.6時間で 65 GiB 相当だった。host 全体の cache 27 GiB のうち 25 GiB は active で、
-      # 物理 memory の残りの大半を cache が占めていたため、上限を上げて cache の置き場を広げる。
-      # anon の暴走は user.slice の上限、swap の上限、systemd-oomd が止める
+      # 物理 memory の残りの大半を cache が占めていたため上限を引き上げて cache の置き場を拡大
+      # 2026-11-26 の計測では agents.slice の page cache が上限（当時 70%）で回収され続ける状態
+      # 上限到達による回収は毎分約680回
+      # 回収した file page の読み直しは約5.6時間で 65 GiB 相当
+      # host 全体の cache 27 GiB のうち active は 25 GiB
+      # anon の暴走を止めるのは user.slice の上限と swap の上限と systemd-oomd
       memoryMaxPercent = lib.mkOption {
         type = lib.types.ints.between 1 99;
         default = 78;
         description = "agents.slice の MemoryMax を物理 RAM の百分率で指定する。";
       };
-      # 11-01 の凍結は agent の作業が swap へ溢れ続けた thrash だった。swap の上限を低く置き、
-      # 溢れた cgroup が swap で粘らずに MemoryMax の OOM と systemd-oomd で止まるようにする
+      # 溢れた cgroup が swap で粘らずに MemoryMax の OOM と systemd-oomd で止まるように swap の上限を低く設定
+      # 11-01 の凍結の原因は agent の作業が swap へ溢れ続けた thrash
       memorySwapMaxPercent = lib.mkOption {
         type = lib.types.ints.between 0 100;
         default = 25;
@@ -102,10 +104,13 @@ in
         description = "agents.slice の CPUWeight。同じ user manager の他の slice の既定 100 より低くする。";
       };
     };
-    # 分析（mutation、全量の回帰、長い探索）が使う memory の上限。2026-12-04 に並列の agent が動く間、
-    # agents.slice の memory pressure は full avg10 で約 29%、swap は上限 11.8 GiB に対し 10.7 GiB で、競合は CPU より memory だった。
-    # 分析は遅れてよいので、agents.slice にだけ置かない MemoryHigh で分析自身の超過を回収させ、MemoryMax で分析の暴走の OOM を分析の中に閉じる。
-    # 親（agents.slice）の上限に先に届いたときの回収と oomd の選択は分析と受入を区別しないので、受入を守る保証ではない
+    # 分析（mutation・全量の回帰・長い探索）が使う memory の上限
+    # 2026-12-04 に agent が並列で動いていた間に CPU より競合が激しかった memory
+    # agents.slice の memory pressure は full avg10 で約 29%
+    # swap の使用量は上限 11.8 GiB に対して 10.7 GiB
+    # 分析は遅れてよいため MemoryHigh を agents.slice だけでなく分析にも設定して分析自身の超過分を回収
+    # 分析の暴走で起きる OOM を分析内にとどめる MemoryMax
+    # 親（agents.slice）の上限に先に達すると回収も oomd の候補選びも分析と受入を区別しないため受入の保護は保証外
     analysis = {
       memoryHighPercent = lib.mkOption {
         type = lib.types.ints.between 1 99;
@@ -118,7 +123,7 @@ in
         description = "agents-analysis.slice の MemoryMax を物理 RAM の百分率で指定する。超えると分析の中で OOM になる。";
       };
     };
-    # Chromium が自ら app.slice へ作る scope の分だけ agents.slice より広く取る
+    # Chromium が自ら app.slice に作る scope の分だけ上限を agents.slice より高く設定
     userManager.memoryMaxPercent = lib.mkOption {
       type = lib.types.ints.between 1 99;
       default = 80;
@@ -127,7 +132,7 @@ in
     supportSlice = lib.mkOption {
       type = lib.types.str;
       readOnly = true;
-      # 名前を変えると nix-daemon と docker の unit が変わり、switch が動いている build と container を止める
+      # 名前を変えると nix-daemon と docker の unit が変わるため switch が実行中の build と container を停止
       default = "user-workload.slice";
       description = "user.slice の上限の中で動かす root 所有の開発支援 service（nix-daemon、backend container）の slice。";
     };
@@ -149,15 +154,24 @@ in
 
     boot.kernel.sysctl = virtualMemorySysctl;
 
-    # user session と開発支援 service の共通の上限。kernel と WSL の基盤の分を外に残す。
-    # 作業と受入を担う層には MemoryHigh を置かない（遅れてよい分析の slice だけに置く）。2026-11-26 の実測で user.slice は起動後約23時間に high を 3,414,763 回、
-    # user@1000 は 2,358,221 回、agents.slice は 2,285,613 回超え、agents.slice の memory PSI は full avg60 ≈ 11 % だった。
-    # 超えた分の大半は回収できる page cache で、high は超過量に応じて process を待たせる。
-    # 予備を残す役目は MemoryMax が持ち、到達時は cache から回収し、回収できなければその層の中で OOM になる
-    # root 所有の user.slice の pressure で候補を選ぶとき、oomd は UID 1000 の cgroup の ManagedOOMPreference を読まない（systemd.resource-control(5)）。
-    # 2026-12-17 に oomd は user.slice の pressure（86%）で、avoid を付けた session の scope（4.3 GiB）を会話ごと止めた。
-    # user.slice は見張らず、avoid を読める user manager の配下の slice の見張りに任せる。user.slice の溢れは MemoryMax の OOM が止め、
-    # kernel は choom -n 500 の heavy-run の走行を先に選ぶ。root 所有の開発支援 service は自分の slice で見張る
+    # user session と開発支援 service の共通の上限
+    # kernel と WSL の基盤の分は上限の外に確保
+    # 作業と受入を担う層には MemoryHigh を置かず遅れてよい分析の slice にだけ設定
+    # high の超過回数の実測（2026-11-26 に起動後約23時間）
+    # user.slice は 3,414,763 回
+    # user@1000 は 2,358,221 回
+    # agents.slice は 2,285,613 回
+    # agents.slice の memory PSI は full avg60 ≈ 11 %
+    # 超過分の大半は回収できる page cache
+    # high は超過量に応じて process を待たせる上限
+    # 予備を残す役目は MemoryMax が担当
+    # MemoryMax に達したら cache から回収し回収できなければその層の中で OOM
+    # root 所有の user.slice の pressure で候補を選ぶとき oomd は UID 1000 の cgroup の ManagedOOMPreference を無視（systemd.resource-control(5)）
+    # 2026-12-17 に oomd が user.slice の pressure（86%）で avoid 付きの session の scope（4.3 GiB）を会話ごと停止
+    # user.slice は見張らず avoid を読める user manager の配下の slice で監視
+    # user.slice の溢れは MemoryMax の OOM で停止
+    # そのとき kernel が先に選ぶのは choom -n 500 の heavy-run の走行
+    # root 所有の開発支援 service は自分の slice で監視
     systemd.slices.user.sliceConfig = {
       MemoryMax = percent userMemoryMaxPercent;
       MemorySwapMax = percent cfg.user.swapMaxPercent;
@@ -174,25 +188,30 @@ in
     # Chromium が自ら app.slice へ作る scope による agents.slice の迂回
     systemd.services."user@".serviceConfig.MemoryMax = percent cfg.userManager.memoryMaxPercent;
 
-    # omp の wrapper が session ごとの scope をこの slice の直下へ置く。
-    # 防ぎたい 2026-11-01 の凍結は anon と swap の thrash で、それは MemoryMax の上限、小さい swap の上限、
-    # systemd-oomd の kill が、待たせずに止める
+    # omp の wrapper がこの slice の直下に置く session ごとの scope
+    # 2026-11-01 に anon と swap の thrash で起きた凍結の再発防止
+    # MemoryMax の上限と低く設定した swap の上限と systemd-oomd の kill で待たせずに停止
     systemd.user.slices.agents = {
       description = "Agent session の資源上限";
       sliceConfig = {
         MemoryMax = percent cfg.agents.memoryMaxPercent;
         MemorySwapMax = percent cfg.agents.memorySwapMaxPercent;
         CPUWeight = cfg.agents.cpuWeight;
-        # pressure が続く scope と、swap が尽きかけたときに最も swap を使う scope を止める
+        # pressure が続く scope の停止
+        # swap が尽きかけたときは最も swap を使う scope の停止
         ManagedOOMMemoryPressure = "kill";
         ManagedOOMSwap = "kill";
       };
     };
 
-    # 受入を待たせない分析（mutation、全量の回帰、長い探索）の置き場。入場の待ちは置かず、CPU が空いたときだけ使わせる。
-    # 2026-12-04 の試作（CPU 4 コアに固定、時間に依存するテスト 48 件）で、並走する分析が通常の重みなら受入は 2.4〜3.2 倍遅れて 47 件落ち、
-    # idle なら分析なしと同じ時間で 0 件だった。I/O の重みは置かない。user manager に io の制御が委譲されておらず、効かない。
-    # memory は上の analysis の上限で、受入より先に分析を絞る
+    # 受入を待たせない分析（mutation・全量の回帰・長い探索）の置き場
+    # 分析の入場待ちなし
+    # 分析による CPU の使用は空きがあるときに限定
+    # 2026-12-04 の試作では CPU を 4 コアに固定して時間に依存するテスト 48 件を実行
+    # 並走する分析が通常の重みなら受入に 2.4〜3.2 倍の時間がかかり 47 件が失敗
+    # idle なら受入にかかる時間は分析なしと同じで失敗は 0 件
+    # user manager に io の制御が委譲されておらず I/O の重みが効かないため設定を省略
+    # 上の analysis で定めた memory の上限で受入より先に分析を制限
     systemd.user.slices.agents-analysis = {
       description = "受入を待たせない分析";
       sliceConfig = {
@@ -202,17 +221,20 @@ in
       };
     };
 
-    # pressure が続く cgroup を kernel の OOM より先に止め、host の凍結を避ける
+    # host の凍結を避けるために pressure が続く cgroup を kernel の OOM より先に停止
     systemd.oomd = {
       enable = true;
       enableUserSlices = true;
     };
 
-    # enableUserSlices の drop-in は user manager の全ての slice に置かれ、user manager の根（-.slice、cgroup は user@UID.service）も見張る。
-    # 根の候補には user manager 本体の init.scope が入り、avoid の無い候補が他に無ければ oomd はそれを選ぶ。
-    # 2026-12-22 に user@1000.service の pressure 98.8% で init.scope（4.7 MiB）が選ばれ、user manager と全 session が止まった。
-    # 根は見張らず、agents.slice と app.slice ほか配下の slice の見張りと、user manager の MemoryMax の OOM に任せる。
-    # 同じ名前の drop-in は種類（slice.d）より unit（-.slice.d）のものが優先する
+    # user manager の全ての slice に置かれる enableUserSlices の drop-in
+    # user manager の根（-.slice で cgroup は user@UID.service）も監視対象
+    # 根の監視で停止候補に入る user manager 本体の init.scope
+    # avoid の付いていない候補がほかになければ oomd はこの候補を選択
+    # 2026-12-22 に user@1000.service の pressure 98.8% で init.scope（4.7 MiB）が選ばれたため user manager と全 session が停止
+    # 根は監視せず agents.slice や app.slice など配下の slice を監視
+    # user manager の上限超過には MemoryMax の OOM で対処
+    # 同名の drop-in では種類（slice.d）より unit（-.slice.d）を優先
     systemd.user.units."-.slice" = {
       overrideStrategy = "asDropin";
       text = ''
@@ -221,14 +243,14 @@ in
       '';
     };
 
-    # 2026-12-14 に app.slice の圧迫で oomd が Orca の daemon を選び、全端末が止まった。
-    # 端末を別プロセスが持つ構成でも、起動ごとに変わる scope 名の接頭辞で両者を後回しにする。
-    # 子の一つが kernel の OOM で殺されたときも、systemd の既定（stop）のように両者ごとは止めない
+    # 2026-12-14 に app.slice の圧迫で oomd が Orca の daemon を選んだため全端末が停止
+    # 端末を別プロセスが持つ構成でも起動ごとに変わる scope 名の接頭辞で両者を識別して停止を後回し
+    # kernel の OOM で子が一つ強制終了されても systemd の既定（stop）とは異なり両者まとめての停止は回避
     systemd.user.units."orca-daemon-.scope" = orcaScope;
     systemd.user.units."orca-terminal-host-.scope" = orcaScope;
 
-    # zram-generator は WSL を container と判定して unit 生成を省略するため、
-    # 設定と device setup は再利用し、lifecycle だけを専用 service で接続する
+    # zram-generator が WSL を container と判定して unit の生成を省くため専用 service で lifecycle だけを接続
+    # 設定と device setup は再利用
     zramSwap.enable = false;
     services.zram-generator = {
       enable = true;

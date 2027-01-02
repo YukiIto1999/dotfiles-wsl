@@ -23,14 +23,19 @@ RETAIN_MISSION = (
 )
 RETAIN_DEADLINE_SECONDS = 17
 SAVE_STATUS_WAIT_SECONDS = 8
-# 明示的な保存が document へ付ける種類。一覧はこの tag を持つ document だけを読み、過去の自動取り込みを含めない
+# 明示的な保存時に document に付ける種類
+# 一覧で読み込む対象はこの tag を持つ document に限定
+# 過去の自動取り込みは一覧の対象外
 CURATED_KINDS = ("correction", "decision", "pattern", "preference")
 DOCUMENT_PAGE_SIZE = 100
-# 一つの主張が置き換える記憶は少数。上限は誤って一覧を丸ごと渡した保存を拒むため
+# 一つの主張が置き換える記憶は少数
+# 誤って一覧を丸ごと渡した場合に保存を拒むための上限
 SUPERSEDE_LIMIT = 20
-# Hindsight が失効を受け付ける事実の種類。observation は事実から導かれ、元の事実の失効で除かれる
+# Hindsight が失効を受け付ける事実の種類
+# 事実から導かれる observation は元の事実の失効時に除外
 CURATABLE_TYPES = ("world", "experience")
-# 呼び出し側の鍵で決まる document の接頭辞。同じ鍵の保存は前の内容を置き換え、記憶を増やさない
+# 呼び出し側の鍵で決まる document の接頭辞
+# 同じ鍵での保存は記憶を増やさずに前の内容を上書き
 KEYED_DOCUMENTS = "keyed/"
 
 INJECTED_BLOCKS = re.compile(
@@ -130,7 +135,7 @@ def superseded_ids(value: object) -> list[str]:
 
 
 def operation_identity(bank: str, document_id: str, content_hash: str) -> str:
-    # 同じ operation_id の再送は前の operation を返すため、内容が変わる鍵の document では内容を含める
+    # 同じ operation_id で再送すると前の operation が返るため鍵が同じでも内容が変わる document では内容も含めて operation_id を生成
     name = bank + "\n" + document_id
     if document_id.startswith(KEYED_DOCUMENTS):
         name += "\n" + content_hash
@@ -154,10 +159,12 @@ def project_bank(cwd: str) -> str:
             check=True,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
-        # 負荷による時間切れや起動の失敗は cwd が Git の project でない根拠にならない。呼び出し側が確かめ直す失敗にする
+        # 負荷による時間切れや起動の失敗は呼び出し側で再確認が必要なエラー
+        # どちらも cwd が Git の project でないと判断するには根拠不足
         raise MemoryFailure("unavailable", f"git could not report the project identity ({type(error).__name__}); retry later") from None
     except subprocess.CalledProcessError as error:
-        # 管理外でも壊れたリポジトリでも終了値は 128。空の .git は診断文まで管理外と同じになる。
+        # 管理外でもリポジトリが壊れていても終了値は 128
+        # 診断文まで管理外と同じになる空の .git
         if error.returncode == 128 and error.stderr.startswith("fatal: not a git repository (or any "):
             directory = Path(cwd).resolve()
             if not any(os.path.lexists(parent / ".git") for parent in (directory, *directory.parents)):
@@ -351,10 +358,10 @@ class Client:
                 )
 
     async def supersede(self, bank: str, document_id: str, content: str, metadata: dict) -> list[str]:
-        """保存済みの document が置き換えると記した記憶の失効
+        """保存済みの document に置き換え対象として記された記憶の失効
 
-        戻り値: 失効済みか存在しない記憶を含む、document が記した全 ID
-        不変条件: 失効済みの記憶は再び更新しないため、同じ document での再実行は冪等
+        戻り値: 失効済みか存在しない記憶の分も含めた document 記載の全 ID
+        不変条件: 失効済みの記憶は再び更新しないため同じ document での再実行は冪等
         """
         listed = metadata.get("supersedes")
         if listed is None:
@@ -398,7 +405,7 @@ class Client:
     async def status(self, cwd: str, operation_id: str, document_id: str, scope: Scope) -> dict:
         bank = bank_for(cwd, scope)
         keyed = document_id.startswith(KEYED_DOCUMENTS)
-        # 鍵の document の operation は内容に依るため、対応は完了後に保存された内容から確かめる
+        # 鍵付きの document は内容によって operation が決まるため完了後に保存内容を基に対応関係を確認
         if not keyed and operation_id != operation_identity(bank, document_id, ""):
             raise MemoryFailure("invalid_input", "operation and document do not belong to the same save")
         operation = await self.operation(bank, operation_id)
@@ -443,7 +450,9 @@ class Client:
         receipt = {"scope": scope, "operation_id": operation_id, "document_id": document_id}
         metadata = {"source": source, "kind": kind, "content_sha256": content_hash}
         if supersedes:
-            # 失効は保存の確定後。status が document から読み、確定を確かめた呼出しのどれもが適用する
+            # 記憶の失効は保存の確定後
+            # status が document から読み取る失効対象
+            # 保存の確定を確認したすべての呼び出しで失効を適用
             metadata["supersedes"] = canonical(supersedes)
         submitted = False
         try:

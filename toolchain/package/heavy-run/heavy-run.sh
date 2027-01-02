@@ -1,13 +1,20 @@
-# 重い走行を自分の systemd の scope に置いて走らせる（docs/tools.md の「重い走行」）。
-# project の受入の入口が自分でこれを呼べば、置き場が呼んだ agent の選択に依らない。
-#   heavy-run verify --memory <GB> -- <command>...   検証。agents.slice、メモリの上限つき
-#   heavy-run accept --memory <GB> [--reuse tree|refs/... [--reuse refs/...]... [--rerun]] -- <command>...
-#       受入。未コミットと追跡外を含み ignore を除く作業木を兄弟の一時 clone で検査する。worktree は登録しない。
-#       結果を決める入力を呼び手が指定したときだけ、同じ入力の合格を再利用する
-#   heavy-run analysis [--runtime <秒>] -- <command>...
-#       分析。agents-analysis.slice。全体の時間の上限は既定で置かない。止まった走行は command が出力か進みの途切れで止める。
-#       --runtime は負荷の下で測った所要から決めた秒数があるときだけ渡し、渡せば RuntimeMaxSec になる
-# user の systemd が無い環境（CI、container）では scope を作らずに実行する。heavy-run の scope の中から呼んだ走行は、そのまま実行する。
+# 自分の systemd の scope で実行する重い走行（docs/tools.md の「重い走行」）
+# project の受入の入口から直接呼べば呼び出し元の agent の選択に左右されない走行の置き場
+# heavy-run verify --memory <GB> -- <command>...
+# agents.slice でメモリに上限を設けて行う検証
+# heavy-run accept --memory <GB> [--reuse tree|refs/... [--reuse refs/...]... [--rerun]] -- <command>...
+# 受入では作業木と同じ親ディレクトリに作った一時 clone で作業木を検査
+# 未コミットの変更と追跡外のファイルを含めて ignore に該当するものは除外
+# worktree の登録なし
+# 呼び手が結果を決める入力を指定した場合に限り同じ入力での合格を再利用
+# heavy-run analysis [--runtime <秒>] -- <command>...
+# agents-analysis.slice での分析
+# 既定では走行全体の時間に上限なし
+# 出力か進みが途切れたら command が停滞した走行を停止
+# 負荷の下で測った所要時間から秒数を決めた場合に限り --runtime を指定
+# 指定した --runtime の値を RuntimeMaxSec に設定
+# user の systemd がない環境（CI や container）では scope を作らずに実行
+# heavy-run の scope 内から呼ばれた走行はそのまま実行
 set -euo pipefail
 
 usage() {
@@ -55,10 +62,12 @@ shift
 case "$kind" in
   verify | accept)
     [[ "$memory" =~ ^[0-9]+$ ]] || { echo "heavy-run: $kind needs --memory <GB>" >&2; exit 2; }
-    # 検証は同じ slice のセッションの scope（既定の重み 100）より重くし、セッションの scope で回る build や学習のループに譲らせる。
-    # 4 コアで受入の模型を、同じ slice で CPU を使い切る重み 100 の scope と並べた試作（2026-12-16、各 8 回）で、所要の中央値は
-    # 単独 4.7 秒に対し重み 100 で 10.8 秒、400 で 6.6 秒、時間に依存するテストの最悪は 1.00 秒（上限 1 秒）と 0.68 秒だった。
-    # 検証どうしは対等で、待たせずに始める
+    # 検証の重みは同じ slice のセッションの scope（既定の重み 100）より高く設定
+    # セッションの scope で回る build や学習のループより検証を優先
+    # 4 コアで受入の模型と同じ slice で CPU を使い切る重み 100 の scope を並行して走らせた試作（2026-12-16 に各 8 回）
+    # 所要時間の中央値は単独で 4.7 秒・重み 100 で 10.8 秒・重み 400 で 6.6 秒
+    # 時間に依存するテストの最悪値は重みの順に 1.00 秒（上限 1 秒）と 0.68 秒
+    # 検証どうしは対等で互いに待たせずに開始
     properties=(--slice=agents.slice -p "MemoryMax=${memory}G" -p MemorySwapMax=0 -p CPUWeight=400)
     ;;
   analysis)
@@ -75,12 +84,14 @@ nested=false
 [[ -n "${HEAVY_RUN_SCOPE:-}" ]] && nested=true
 scope=
 if $nested || ! systemctl --user show --property=Version >/dev/null 2>&1; then
-  # 外側の scope の上限をそのまま使う。入れ子の scope は作らない
+  # 外側の scope の上限をそのまま適用
+  # 入れ子の scope の作成なし
   run=("$@")
 else
-  # 呼び手の cgroup。dotfiles-doctor は、呼び手の残る走行を置き去りの process と区別する
+  # 呼び手の cgroup
+  # dotfiles-doctor が区別するのは呼び手が残っている走行と置き去りの process
   owner=$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)
-  # 一時の unit から呼ばれた走行は、unit を止めたときに scope の中まで止める
+  # 一時の unit を止めるときはその unit が呼んだ走行を scope の中まで停止
   if [[ "$owner" == */user@*.service/*.service ]]; then
     properties+=(-p "PartOf=${owner##*/}")
   fi
@@ -88,11 +99,12 @@ else
     scope="heavy-run-$(cat /proc/sys/kernel/random/uuid).scope"
     properties+=(--unit="$scope")
   fi
-  # systemd-run は既定で command の中の ${名前} を自分の環境で置き換え、渡された shell の変数や ${PIPESTATUS[0]} を空にする
+  # systemd-run は既定で command 内の ${名前} を自身の環境で展開
+  # この展開で空になる渡された shell の変数や ${PIPESTATUS[0]}
   run=(systemd-run --user --scope --quiet --collect --expand-environment=no "${properties[@]}" -- env HEAVY_RUN_SCOPE="$kind" HEAVY_RUN_OWNER="$owner" choom -n 500 -- "$@")
 fi
 
-# 入れ子の受入は外側が取り出した clone の中で走っているので、そのまま実行する
+# 入れ子の受入は外側が取り出した clone の中で走っているためそのまま実行
 if [[ "$kind" != accept ]] || $nested; then
   exec "${run[@]}"
 fi
@@ -102,16 +114,19 @@ prefix=$(git rev-parse --show-prefix)
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/heavy-run/accept"
 mkdir -p "$cache"
-# 作業中の場所は期限で消さない。回収するのは合格の記録と、自分が作ったことを確かめられる一時物だけ。
+# 作業中の場所は期限による削除の対象外
+# 回収対象は合格の記録と自分が作ったと確認できる一時物だけ
 find "$cache" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{64}' -mtime +30 -exec rm -rf -- {} +
 parent=$(dirname "$top")
 name=".heavy-run-$(basename "$top")"
 
-# 再起動で変わりうる装置番号ではなく inode と作成時刻を使う。作成時刻が取れない場所では次回の自動回収をしない。
+# 再起動で変わりうる装置番号の代わりに inode と作成時刻を使用
+# 作成時刻が取れない場所は次回の自動回収の対象外
 identity() { TZ=UTC0 stat -c '%i:%w' -- "$1"; }
 
-# 最後のプロセスが終了しても systemd が scope を片付けるまでは active と出る。
-# 子の cgroup も含めたカーネルの値を見る。照会中に消えた場合は manager に終了を確かめる。
+# 最後のプロセスが終了しても systemd が scope を片付けるまでは active の表示
+# 子の cgroup も含めたカーネルの値で終了を判定
+# 照会中に消えた場合は manager に終了を確認
 scope_finished() {
   local unit=$1 group populated state
   group=$(systemctl --user show -P ControlGroup -- "$unit" 2>/dev/null) || return 1
@@ -125,13 +140,15 @@ scope_finished() {
   state=$(systemctl --user show -P ActiveState -- "$unit" 2>/dev/null) && [[ "$state" == inactive ]]
 }
 
-# 元の作業木がなくても回収する。作り直された同名の場所や、親の終了後も子が使うコピーには触れない。
+# 元の作業木がなくても回収
+# 同名で作り直された場所や親の終了後も子が使うコピーは回収の対象外
 reclaim() (
   local dir=$1 path stamp
   [[ -d "$dir" && ! -L "$dir" && -f "$dir/owner" ]] || return 0
   exec 8<"$dir" || return 0
   flock -n 8 || return 0
-  # ロックを継がず別名でコピーを使う子も、同じ scope に残る。状態が読めないときも消さない。
+  # ロックを継がず別名でコピーを使う子も同じ scope に残留
+  # 状態が読めない場合もコピーは削除の対象外
   if [[ -f "$dir/clone" ]]; then
     { IFS= read -r -d '' path && IFS= read -r stamp; } <"$dir/clone" || return 0
     [[ "$path" == /* && "${path##*/}" == .heavy-run-*-?????? ]] || return 0
@@ -145,7 +162,7 @@ reclaim() (
         echo "heavy-run: 作成元を確かめられないため残した: $path" >&2
         return 0
       fi
-      # 読み出しや走査も禁じた生成物がある。子を調べる前にその親に権限を戻す。
+      # 読み出しや走査も禁じた生成物があるため子を調べる前に親の権限を復元
       rm -rf -- "$path" 2>/dev/null || {
         find "$path" -type d ! -perm -u=rwx -exec chmod u+rwx -- {} \; 2>/dev/null || :
         rm -rf -- "$path" 2>/dev/null || {
@@ -157,7 +174,9 @@ reclaim() (
   fi
   rm -rf -- "$dir" || echo "heavy-run: 作業記録を回収できなかった: $dir" >&2
 )
-# 旧版の回収はロックだけを見る。旧版には scope 付きの作業を回収させず、こちらも旧版の終了を推測しない。
+# 旧版ではロックだけで回収の可否を判断
+# scope 付きの作業は旧版による回収の対象外
+# こちらでは推測による旧版の終了判定は不可
 if [[ -n "$scope" ]]; then
   for stale in "$cache"/.run-heavy-run-*.scope; do
     reclaim "$stale"
@@ -182,13 +201,15 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# 鍵は作業木の内容の tree。本物の index を変えないよう、写しの index に追跡外も加えて tree を書く
+# 鍵は作業木の内容を表す tree
+# 本物の index を変えないよう写しの index に追跡外も加えて書き出す tree
 index=$(git rev-parse --path-format=absolute --git-path index)
-# Git が index と同時刻の変更を内容でも照合できるようにする。
+# Git が index と同時刻の変更を内容でも照合できるようにコピー時も更新時刻を保持
 [[ -f "$index" ]] && cp --preserve=timestamps "$index" "$scratch/index"
 GIT_INDEX_FILE="$scratch/index" git -C "$top" add -A
 tree=$(GIT_INDEX_FILE="$scratch/index" git -C "$top" write-tree)
-# 比較元は名前だけでなく実際の object も鍵に入れる。省略したときは外部入力が不明なので再利用しない。
+# 比較元の名前だけでなく実際の object も含む鍵
+# 比較元を省略した場合は外部入力が不明なため再利用不可
 inputs() {
   local ref
   for ref in "${refs[@]}"; do
@@ -199,10 +220,11 @@ if $reuse; then
   bases=$(inputs) || exit 2
   system=$(readlink -f /run/current-system 2>/dev/null || true)
   key=$(printf '%s\0' "$top" "$tree" "$prefix" "$system" "$memory" "$bases" "$@" | sha256sum | cut -d' ' -f1)
-  # 鍵のディレクトリの実体を世代とする。旧世代は取り消した走行の一時物として回収する。
+  # 世代は鍵に対応するディレクトリの実体
+  # 旧世代は取り消した走行の一時物として回収
   generation="$cache/$key"
   if $rerun && { exec 8<"$generation"; } 2>/dev/null; then
-    # 並走する --rerun が先に旧世代を移し、同名の次の世代まで作っている場合もある。
+    # 並走する --rerun が先に旧世代を移して同名の次の世代まで作っている可能性
     if ! mv -T "$generation" "$scratch/revoked" 2>/dev/null && [[ /proc/self/fd/8 -ef "$generation" ]]; then
       echo "heavy-run: 前回の合格を取り消せない: $generation" >&2
       exit 1
@@ -210,7 +232,7 @@ if $reuse; then
   fi
   mkdir -p "$generation"
   if ! { exec 8<"$generation"; } 2>/dev/null; then
-    # 作成から open までに別の走行が取り消した。受入だけを行う。
+    # 作成から open までに別の走行が取り消したため受入だけを実施
     reuse=false
   elif ! $rerun && [[ -f /proc/self/fd/8/pass/meta ]] && finished=$(sed -n 's/^finished=//p' /proc/self/fd/8/pass/meta); then
     echo "heavy-run: 再利用。同じ入力（tree ${tree:0:12}）の受入は $finished に合格した。出力は $generation/pass/log。流し直すなら --rerun" >&2
@@ -218,8 +240,10 @@ if $reuse; then
   fi
 fi
 
-# 兄弟の位置に置き、`../<別の repo>` を参照する入口もそのまま動かす。object は元の repository を参照し、branch、tag、remote の
-# ref と設定も元と同じに見せて、比較元を取る検査を動かす。checkout の hook は走らせない
+# `../<別の repo>` を参照する入口もそのまま動くように元と同じ親ディレクトリに配置
+# object の参照先は元の repository
+# 比較元を取る検査が動くように元と同じに見せる branch・tag・remote の ref と設定
+# checkout の hook は実行対象外
 export GIT_AUTHOR_NAME=heavy-run GIT_AUTHOR_EMAIL=heavy-run@localhost GIT_COMMITTER_NAME=heavy-run GIT_COMMITTER_EMAIL=heavy-run@localhost
 parents=()
 head=$(git -C "$top" rev-parse --verify --quiet HEAD) && parents=(-p "$head")
@@ -236,9 +260,9 @@ git -C "$copy" config include.path "$common/config"
 git -C "$copy" -c core.hooksPath=/dev/null checkout --quiet --force --detach "$snapshot"
 cd "$copy/$prefix"
 
-# コマンドが継承した FD を閉じても、終了までは flock がロックを保つ。
+# コマンドが継承した FD を閉じてもコマンドの終了まで flock が保つロック
 run=(flock -s "$scratch" "${run[@]}")
-# 鍵を作ってから fetch までに比較元が動いた場合は、取り出した内容で実行するが合格を残さない。
+# 鍵の作成から fetch までに比較元が変わった場合は合格を記録せずに取り出した内容で実行
 if ! $reuse || ! actual=$(inputs) || [[ "$actual" != "$bases" ]]; then
   "${run[@]}"
   exit $?
@@ -258,7 +282,8 @@ mv "$scratch/log" "$scratch/record/log"
   printf '%s\n' "$bases"
   printf 'finished=%s\nseconds=%s\n' "$(date -Iseconds)" "$(($(date +%s) - started))"
 } >"$scratch/record/meta"
-# 名前を引き直さず、開始時に開いた実体にだけ公開する。並走する --rerun 後の世代には書き込めない。
+# 名前を引き直さずに開始時に開いた実体だけに合格を公開
+# 並走する --rerun 後の世代には書き込み不可
 if mv -T "$scratch/record" /proc/self/fd/8/pass 2>/dev/null && [[ /proc/self/fd/8 -ef "$generation" ]]; then
   echo "heavy-run: 合格を記録した。同じ入力の受入は再利用する（$generation/pass）" >&2
 fi

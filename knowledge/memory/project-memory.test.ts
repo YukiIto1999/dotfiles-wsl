@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// 実 runtime の代わりに、呼ばれた回数を記録して固定の文脈を返す。fail の印があれば失敗する
+// 呼び出し回数を記録して固定の文脈を返す実 runtime の代役
+// fail の印があれば呼び出しは失敗
 const workspace = realpathSync(mkdtempSync(join(tmpdir(), "project-memory-hook-")));
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
 const calls = join(workspace, "calls");
@@ -22,7 +23,7 @@ echo "<project_memory>recalled</project_memory>"
 chmodSync(memory, 0o755);
 const hook = join(workspace, "project-memory.ts");
 writeFileSync(hook, readFileSync(join(import.meta.dir, "project-memory.ts"), "utf8").replace("@memoryBinary@", memory));
-// hook は配備時に binary の path を埋める template のため、置換後の写しを実行時に読む
+// hook は配備時に binary の path を埋める template のため実行時に読み込むのは置換後の写し
 const { default: projectMemory } = await import(hook);
 
 function git(...arguments_: string[]): void {
@@ -30,7 +31,8 @@ function git(...arguments_: string[]): void {
   expect(Bun.spawnSync(["git", ...author, ...arguments_]).exitCode).toBe(0);
 }
 
-// 環境変数を変えた中で一つの依頼を送り、終えたら戻す
+// 環境変数を変えて送る一件の依頼
+// 依頼が終わった後の環境変数の復元
 async function within<T>(variables: Record<string, string>, body: () => Promise<T>): Promise<T> {
   const original = { ...process.env };
   Object.assign(process.env, variables);
@@ -55,7 +57,7 @@ function client() {
     logger: { warn: (message: string) => warnings.push(message) },
     appendEntry: (type: string, data: unknown) => entries.push([type, data]),
   } as never);
-  // next は、依頼の準備を待つ間に切り替わった先の session
+  // next は依頼の準備を待つ間に切り替わった先の session
   async function start(session: string, prompt: string, { reason = "prompt", cwd = workspace, next = session } = {}) {
     let current = session;
     const ctx = { cwd, sessionManager: { getSessionId: () => current }, ui: { notify: () => {} } };
@@ -103,7 +105,7 @@ test("the session keeps the main worktree that outlives the linked one it ran in
   git("init", "--quiet", main);
   git("-C", main, "commit", "--quiet", "--allow-empty", "--message", "test: 本体の作成");
   git("-C", main, "worktree", "add", "--quiet", "--detach", linked);
-  // 想起の失敗は記録を妨げない
+  // 想起の失敗に妨げられない記録
   writeFileSync(failing, "");
   const { start, entries } = client();
   await start("linked", "最初の依頼", { cwd: linked });
@@ -117,7 +119,8 @@ test("an inherited GIT_DIR does not redirect the recorded repository", async () 
   const two = join(workspace, "two");
   git("init", "--quiet", one);
   git("init", "--quiet", two);
-  // Bun.spawn の既定の環境は process の起動時のもので、process.env を変えても継承を再現できない。別の process で起こす
+  // Bun.spawn が既定で使うのは process 起動時の環境
+  // process.env を変えても継承を再現できないため別の process で再現
   const session = `
     const { default: projectMemory } = await import(${JSON.stringify(hook)});
     let start;
@@ -148,8 +151,9 @@ test("a missing git warns and still recalls", async () => {
   expect(warnings).toEqual([expect.stringContaining("Project repository was not recorded: ")]);
 });
 
-// group を抜けた子孫が出力 pipe を開いたまま残っても待たず、git と想起の期限を足し合わせない。
-// 実 process の kill と pipe を確かめるので、期限は実時間で待つ
+// group を抜けて出力 pipe を開いたまま残る子孫は待機の対象外
+// git と想起の期限は合算せずに共通の期限を使用
+// 実 process の kill と pipe を確かめるため期限まで実時間で待機
 test("a hanging git and recall release the prompt at one deadline", async () => {
   const bin = join(workspace, "bin");
   const pids = join(workspace, "pids");
@@ -179,7 +183,8 @@ wait
     "Project memory recall timed out after 8s",
     "Project repository was not recorded: git timed out after 8s",
   ]);
-  // 期限を過ぎた git は残らない。残れば test の期限で失敗する
+  // 期限を過ぎた git の終了確認
+  // 残っていれば test の時間切れで失敗
   while (existsSync(`/proc/${leader}`)) await Bun.sleep(20);
 }, 30_000);
 

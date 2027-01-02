@@ -15,7 +15,7 @@ writeShellApplication {
       printf '%s\n' 'Anode is not installed on Windows. See "Windows の独立した操作画面（Anode）" in dotfiles-wsl/docs/tools.md.' >&2
       exit 3
     fi
-    # Lease の認証値を引数へ載せず、その Windows 子プロセスの環境だけに渡す
+    # Lease の認証値は引数に載せず渡し先をその Windows 子プロセスの環境に限定
     for name in ANODE_AGENT_ID ANODE_AGENT_NAME ANODE_LEASE_TOKEN; do
       [[ -v $name ]] || continue
       case ":''${WSLENV-}:" in

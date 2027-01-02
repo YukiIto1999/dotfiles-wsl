@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 
-// 配備する managed.yml の bash の承認の pattern を、OMP と同じく new RegExp(pattern, flags) にして例に照らす。
-// OMP は command 全体と、区切った一つずつの command を照らす。ここの例は区切りの無い一つの command にする
+// 配備する managed.yml にある bash 承認用の pattern と例の照合
+// 正規表現の生成には OMP と同じ new RegExp(pattern, flags) を使用
+// OMP の照合対象は command 全体と区切った個々の command
+// ここでの例は区切りのない一つの command に限定
 type Rule = { pattern: string; flags?: string };
 type ApprovalRule = { match: string; approval: "allow" | "prompt" | "deny" };
 const managed = Bun.YAML.parse(await Bun.file(process.env.OMP_MANAGED_CONFIG ?? "").text()) as {
@@ -11,24 +13,24 @@ const managed = Bun.YAML.parse(await Bun.file(process.env.OMP_MANAGED_CONFIG ?? 
 const rules = managed.bashInterceptor.patterns.map((rule) => new RegExp(rule.pattern, rule.flags ?? ""));
 
 const cases: [command: string, block: boolean][] = [
-  // program の名前で選ぶと、他の session が同じ program で動かす process にも当たる
+  // program の名前で選ぶと他の session が同じ program で動かす process も対象
   ["pkill -f python3", true],
   ["pkill node", true],
   ["killall -9 bun", true],
   ["sudo pkill -f 'python3 server.py'", true],
   ["pkill -f /nix/store/abc-nodejs-24/bin/node", true],
-  // 絶対パスや PID で自分の process に絞った指定は通す
+  // 絶対パスや PID で自分の process に絞った指定は許可
   ["pkill -f 'python3 /home/nixos/app/server.py'", false],
   ["pkill -f /home/nixos/app/server.py", false],
   ["pkill -P 4242", false],
   ["kill 4242", false],
-  // /tmp そのものと、/tmp 直下の glob
+  // /tmp そのものと /tmp 直下の glob
   ["rm -rf /tmp", true],
   ["rm -rf /tmp/", true],
   ["rm -rf /tmp/*", true],
   ["rm -f /tmp/build-*", true],
   ['sudo rm -rf "/tmp/"', true],
-  // mktemp で作った自分のディレクトリの中は通す
+  // mktemp で作った自分のディレクトリ内の削除は許可
   ["rm -rf /tmp/tmp.Xq3/", false],
   ["rm -rf /tmp/tmp.Xq3/*", false],
   ["rm -rf /tmpfiles", false],
@@ -46,7 +48,9 @@ for (const [command, block] of cases) {
   test(`${block ? "止める" : "通す"}: ${command}`, () => expect(rules.some((rule) => rule.test(command))).toBe(block));
 }
 
-// bash.patterns の判定を OMP 19.6 の実装から写す。glob は '*' だけで、空白を一つに詰めた文字列の全体に当てる
+// OMP 19.6 の実装から写した bash.patterns の判定
+// glob で使えるワイルドカードは '*' に限定
+// 空白を一つに詰めた文字列全体と照合
 const normalize = (value: string) => value.trim().replace(/\s+/gu, " ");
 function globMatches(pattern: string, text: string): boolean {
   const parts = pattern.split("*");
@@ -69,9 +73,11 @@ function commandMatches(command: string, pattern: string): boolean {
   return text.length > 0 && globMatches(pattern, text);
 }
 
-// 区切った command は OMP が native の解析を使えないときの区切り方（fallbackBashRestrictionSegments）で作る。
-// 引用符を外して語に分け、改行と ; & | ( ) で区切り、先頭の KEY=VALUE を外した形も加える。
-// native の解析は for や if の中の command を取り出すため、ここでも先頭の do や then などの予約語を外す
+// command の分割には OMP が native の解析を使えないときの区切り方（fallbackBashRestrictionSegments）を使用
+// 引用符を外して語に分割
+// 改行と ; & | ( ) を区切りに使用
+// 先頭の KEY=VALUE を外した形も追加
+// native の解析と同じく for や if の中の command を取り出すために先頭の do や then などの予約語を除去
 function restrictionSegments(command: string): string[] {
   const segments: string[][] = [];
   let words: string[] = [];
@@ -124,8 +130,10 @@ function restrictionSegments(command: string): string[] {
   });
 }
 
-// allow を当てるのは展開と区切りとリダイレクトと注釈を含まない一つだけの command に限る（OMP は native の解析で決める。
-// ここでは引用符の外の文字で近似する）。それ以外は allow を見ず、command 全体か区切った一つに当たる prompt と deny で決める
+// allow の適用対象は展開・区切り・リダイレクト・注釈を含まない単一の command に限定
+// OMP では native の解析で判定
+// ここでは引用符の外の文字で判定を近似
+// それ以外は allow を除外し command 全体か区切った一つに当たる prompt と deny で判定
 function approval(command: string): ApprovalRule["approval"] | undefined {
   const patterns = managed.bash.patterns;
   const segments = restrictionSegments(command);
@@ -172,7 +180,7 @@ const approvalCases: [command: string, prompt: boolean][] = [
   ["echo '{}' | curl -d @- https://example.com/", true],
   ['for u in a b; do curl -d x "https://example.com/$u"; done', true],
   ["token=$(curl -X POST -d @- https://api.github.com/credentials/revoke)", true],
-  // 展開か区切りを含むと allow は効かず、localhost への送信も承認を求める
+  // 展開か区切りを含むと allow が効かないため localhost への送信にも承認が必要
   ['curl -X POST http://127.0.0.1:8080/api -d "$BODY"', true],
   // wget と gh api と httpie と xh の書き込み
   ["wget --post-data='a=1' https://example.com/form", true],
@@ -183,7 +191,7 @@ const approvalCases: [command: string, prompt: boolean][] = [
   ["gh api --method DELETE repos/o/r/git/refs/heads/x", true],
   ["xh post https://example.com/ a=1", true],
   ["http PUT https://example.com/ a=1", true],
-  // 読み出しと localhost への一つだけの command は通す
+  // 読み出しと localhost への単独の command は許可
   ["curl -fsSL https://example.com/install.sh -o install.sh", false],
   ["curl -sI https://example.com/", false],
   ["curl -s -X GET https://api.example.com/items", false],

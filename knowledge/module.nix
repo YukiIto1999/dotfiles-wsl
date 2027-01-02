@@ -30,8 +30,10 @@ let
     };
 
   /**
-    timer と手動の起動が同じ実行を共有する job。どちらも agents.slice の service として走り、
-    上限時間を過ぎた走行は systemd が service の cgroup ごと止める。同時に二つは走らせない
+    timer と手動の起動で同じ実行を共有する job
+    どちらも agents.slice の service として実行
+    上限時間を過ぎると systemd が service の cgroup ごと実行を停止
+    二重実行の禁止
   */
   mkJob =
     {
@@ -62,7 +64,9 @@ let
       services.${name} = {
         Unit = {
           Description = description;
-          # 配備の切替は変わった unit を止めて起こし直す。oneshot の起動は完了まで戻らず、走行中の job があると切替が期限で失敗するため不可
+          # 配備の切替時に行う変更のあった unit の停止と再起動
+          # 完了まで戻らない oneshot の起動
+          # 実行中の job があると切替が期限切れで失敗するため再起動は不可
           X-SwitchMethod = "keep-old";
         };
         Service = {
@@ -71,7 +75,7 @@ let
           ExecStart = toString run;
           KillMode = "control-group";
           TimeoutStartSec = limitSeconds;
-          # 手動の走行と重なった定時の起動は失敗にしない
+          # 手動実行と重なった定時起動は失敗判定の対象外
           SuccessExitStatus = busyStatus;
           Environment = environment;
         };
@@ -87,7 +91,7 @@ let
     };
 
   journalName = "dotfiles-agent-journal";
-  # 日付の区切り。深夜の作業を前日へ含めるため、暦日ではなく朝で切る
+  # 深夜の作業を前日に含めるため暦日の境目ではなく朝に設ける日付の区切り
   journalStartHour = 6;
   journal = mkJob {
     name = journalName;
@@ -115,7 +119,7 @@ let
   harvest = mkJob {
     name = harvestName;
     description = "omp の利用者の訂正と決定を project memory に保存";
-    # 一日分をまとめて読み、model の呼び出しを定額枠の中で日に数回へ抑える
+    # 定額枠の中で model の呼び出しを日に数回に抑える一日分のまとめ読み
     onCalendar = "*-*-* 07:00:00";
     worker = mkWorker "${harvestName}-worker" ./harvest/package/entry.sh (
       modelConfig
@@ -210,7 +214,7 @@ in
       ports = [ "127.0.0.1:3111:3111" ];
       extraOptions = [
         "--init"
-        # docker の既定の slice は上限の外のため、user.slice の上限の中へ置く
+        # docker の既定の slice は上限の対象外のため user.slice の上限が適用される範囲に配置
         "--cgroup-parent=${ws.memory.supportSlice}"
         "--memory=4g"
         "--shm-size=1g"
@@ -239,12 +243,13 @@ in
         HINDSIGHT_API_PORT=3111
         HINDSIGHT_API_HEALTH_URL=http://localhost:3111/health/ready
         HINDSIGHT_API_DATABASE_URL=pg0
-        # GoのMiniMaxはChat CompletionsではなくMessages APIを使う。
+        # Go の MiniMax で使うのは Chat Completions ではなく Messages API
         HINDSIGHT_API_LLM_PROVIDER=anthropic
         HINDSIGHT_API_LLM_API_KEY=${config.sops.placeholder."opencode/go_api_key"}
         HINDSIGHT_API_LLM_BASE_URL=https://opencode.ai/inference/go/anthropic
         HINDSIGHT_API_LLM_MODEL=minimax-m3
-        # Goはx-opencode-sessionの無い要求を400で拒否する。抽出は会話を持たないので配備で一つの値にする。
+        # Go では x-opencode-session のない要求を 400 で拒否
+        # 抽出には会話がないため配備ごとに値を一つに固定
         HINDSIGHT_API_LLM_DEFAULT_HEADERS={"User-Agent":"hindsight/${hindsightVersion} (dotfiles-project-memory)","x-opencode-session":"dotfiles-project-memory"}
         HINDSIGHT_API_RETAIN_LLM_PROVIDER=openai
         HINDSIGHT_API_RETAIN_LLM_MODEL=deepseek-v4.1-flash
@@ -253,15 +258,19 @@ in
         HINDSIGHT_API_EMBEDDINGS_PROVIDER=local
         HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL=/opt/hindsight/models/embedding
         HINDSIGHT_API_EMBEDDINGS_LOCAL_TRUST_REMOTE_CODE=false
-        # 最初の依頼は想起を 8 秒しか待たない（memory/project-memory.ts）。上位 100 件を 4 秒で切り上げ、残りは融合順で返す。
-        # 期限は batch の間でだけ見るので batch を小さくし、同時に始まる四つの session の二つずつの想起を並べる。
+        # 最初の依頼で想起を待つ時間は最大 8 秒（memory/project-memory.ts）
+        # 上位 100 件の処理は 4 秒で切り上げ
+        # 残りは融合順で返却
+        # batch の合間にしか期限を確認しないため batch を小さく設定
+        # 同時に始まる四つの session でそれぞれ二つの想起を並列実行
         HINDSIGHT_API_RERANKER_MAX_CANDIDATES_LOW=100
       ''
       + localReranker "HINDSIGHT_API_RERANKER"
       + lib.optionalString gpu ''
         HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU=true
       ''
-      # Hindsight は無い変数に最大 16 を補い、torch は OMP より MKL の値に従う。
+      # Hindsight が未設定の変数に補う値は最大 16
+      # torch では OMP より MKL の値を優先
       + ''
         MKL_NUM_THREADS=6
         OMP_NUM_THREADS=6
@@ -280,7 +289,7 @@ in
         HINDSIGHT_API_RETAIN_LLM_1_API_KEY=${config.sops.placeholder.${commandCodeKey}}
         HINDSIGHT_API_RETAIN_LLM_1_BASE_URL=https://api.commandcode.ai/provider/v1
         HINDSIGHT_API_RETAIN_LLM_1_MODEL=deepseek/deepseek-v4.1-flash
-        # CommandCodeもCommandCode-Session-Idの無い要求を400で拒否する。
+        # CommandCode でも CommandCode-Session-Id のない要求を 400 で拒否
         HINDSIGHT_API_RETAIN_LLM_1_DEFAULT_HEADERS={"User-Agent":"hindsight/${hindsightVersion} (dotfiles-project-memory)","CommandCode-Session-Id":"dotfiles-project-memory"}
         HINDSIGHT_API_RETAIN_LLM_1_MAX_RETRIES=1
       '';

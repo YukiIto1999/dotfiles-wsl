@@ -9,8 +9,8 @@
   zlib,
 }:
 
-# 組み立ては上流の eng/nix/package.nix（v17.0.0）に合わせる。
-# 上流 flake の manifest は release より古い版を指すため、公式 release archive と公開 sha512 を直接固定する
+# 上流の eng/nix/package.nix（v17.0.0）に合わせた組み立て
+# 上流 flake の manifest が release より古い版を指すため公式 release archive と公開 sha512 を直接固定
 let
   version = "17.0.0";
   libraries = [
@@ -29,7 +29,7 @@ stdenv.mkDerivation {
     hash = "sha512-+SCLUxzDJKhhLR71e8qZFJAUk7QIavjrShgoLEpbazEkbLHOW61R8IqR+xZY1hQ2KHV2aq8DEdg+E2L31E8lOw==";
   };
 
-  # archive は最上位 directory を持たない
+  # 最上位 directory を持たない archive
   unpackPhase = ''
     runHook preUnpack
     mkdir aspire-cli
@@ -46,11 +46,13 @@ stdenv.mkDerivation {
 
   dontConfigure = true;
   dontBuild = true;
-  # Dashboard 本体は実行ファイルに埋め込まれた bundle で、初回の `dashboard run` が ASPIRE_HOME へ展開する
+  # Dashboard 本体は実行ファイルに埋め込まれた bundle
+  # 初回の `dashboard run` で ASPIRE_HOME へ展開される bundle
   dontStrip = true;
 
-  # 上流と同じ sidecar の source=nix により、bundle の展開先は ASPIRE_HOME（既定 ~/.aspire）になる。
-  # Microsoft への利用 telemetry と NuGet への update 確認は既定で止め、明示した環境変数を優先する
+  # 上流と同じ sidecar の source=nix で bundle の展開先となる ASPIRE_HOME（既定 ~/.aspire）
+  # Microsoft への利用 telemetry と NuGet への update 確認は既定で停止
+  # 明示した環境変数を優先
   installPhase = ''
     runHook preInstall
 

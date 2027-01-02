@@ -31,9 +31,9 @@ MODELS = {
 
 
 def drop_git_overrides():
-    """呼び出した shell の git の設定と repo の差し替え（GIT_CONFIG_GLOBAL=/dev/null、GIT_DIR 等）を外す。
-
-    継ぐと課題の repo の準備と判定が別の repo へ向き、配備した global の hook と設定が session に効かず、変種の差に混ざる。
+    """呼び出し元の shell による git の設定と repo の差し替え（GIT_CONFIG_GLOBAL=/dev/null・GIT_DIR 等）の解除
+    引き継ぐと課題の repo とは別の repo に向かう準備と判定
+    引き継ぐと配備した global の hook と設定が session に効かなくなるため変種間の比較に影響
     """
     for k in [k for k in os.environ if k.startswith("GIT_CONFIG") or k in
               ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR")]:
@@ -41,10 +41,11 @@ def drop_git_overrides():
 
 
 def isolate_orca(root, run):
-    """評価の session を本物の Orca から切り離す。
-
-    Orca の skill は PATH より ORCA_CLI_COMMAND を優先し、残りの ORCA_* は呼び出した端末を指す。継ぐと評価の session が
-    利用者の Orca に repo、worktree、worker を作り、状態の通知も呼び出した端末へ届く。
+    """本物の Orca からの評価用 session の隔離
+    PATH より ORCA_CLI_COMMAND を優先する Orca の skill
+    呼び出し元の端末を指す残りの ORCA_*
+    環境を引き継ぐと評価用 session が利用者の Orca に作る repo・worktree・worker
+    環境を引き継ぐと呼び出し元の端末にも届く評価用 session の状態通知
     """
     for k in [k for k in os.environ if k.startswith("ORCA_")]:
         del os.environ[k]
@@ -67,7 +68,10 @@ def merge(base, extra):
 
 
 def turns(tdir):
-    """依頼を順に返す。prompt-<n>.md は前の session を続け、prompt-<n>.new.md は同じ repo で新しい session を始める。"""
+    """依頼の順次返却
+    前の session を続ける prompt-<n>.md
+    同じ repo で新しい session を始める prompt-<n>.new.md
+    """
     yield 1, (tdir / "prompt.md").read_text().strip(), []
     for n in range(2, 100):
         same, new = tdir / f"prompt-{n}.md", tdir / f"prompt-{n}.new.md"
@@ -80,9 +84,9 @@ def turns(tdir):
 
 
 def descendants(pid):
-    """pid の子孫の pid。OMP の bash の子は自分の process group を持つので、group だけでは拾えない。
-
-    OMP の共有 daemon（LSP と MCP を持つ）は他の session も使うので、その下も含めて除く。
+    """指定した pid の子孫の pid
+    独自の process group を持つため group だけでは拾えない OMP の bash の子
+    他の session も使うため OMP の共有 daemon（LSP と MCP を持つ）とその子孫は対象外
     """
     children = {}
     for stat in pathlib.Path("/proc").glob("[0-9]*/stat"):
@@ -111,14 +115,16 @@ def kill(pids):
 
 
 def session(cmd, stop, run, turn, **popen):
-    """一つの依頼を走らせる。stop の script が 0 で終わったら、停電と同じく session の process の木を SIGKILL で落とす。"""
+    """一つの依頼の実行
+    stop の script が 0 で終了したら停電を模して session の process ツリー全体を SIGKILL で強制終了
+    """
     limit = time.time() + int(os.environ.get("EVAL_TIMEOUT", "1500"))
     p = subprocess.Popen(cmd, start_new_session=True, **popen)
     try:
         while p.poll() is None:
             if stop.exists() and subprocess.run(["bash", str(stop), str(run)], cwd=popen["cwd"], timeout=60).returncode == 0:
                 kill([p.pid, *descendants(p.pid)])
-                # stop の script が走る間に終わっていた session は、落としたと数えない
+                # stop の script の実行中に終了した session は強制終了の件数から除外
                 if p.wait() == -signal.SIGKILL:
                     (run / f"stopped-{turn}").touch()
                     return "stopped"
@@ -138,7 +144,7 @@ def main():
     drop_git_overrides()
     tdir, vdir = root / "tasks" / task, root / "variants" / variant
     run = root / "runs" / f"{task}__{variant}__{model}__{rep}"
-    # 祖先の directory の AGENTS.md、CLAUDE.md は project の context として全変種の session に載り、比較を汚す
+    # 祖先の directory にある AGENTS.md と CLAUDE.md は全変種の session に project の context として載るため比較の妨げ
     leaked = [p / n for p in run.parents for n in ("AGENTS.md", "CLAUDE.md") if (p / n).exists()]
     if leaked:
         sys.exit(f"run.py: {leaked[0]} が全変種の session に載る。評価の root を ~/.cache/agent-eval/<名前> などへ移す")
@@ -147,8 +153,9 @@ def main():
     isolate_orca(root, run)
     repo = run / "repo"
     shutil.copytree(tdir / "repo", repo)
-    # 課題の repo が .git を持てば、その履歴、設定（hook の path、remote）を保ち、未 commit の file があるときだけ commit を足す。
-    # 履歴そのものが課題（直前の commit を直す等）のとき、評価用の commit が直前の commit にならないようにする
+    # 課題の repo に .git があれば履歴と設定（hook の path と remote）を保持
+    # 未 commit の file があるときだけ commit を追加
+    # 直前の commit を直すなど履歴自体が課題のときに評価用の commit が直前の commit になるのを防止
     init = "git init -q" if (repo / ".git").exists() else "git init -q -b main"
     subprocess.run(f"{init} && git add -A && {{ git rev-parse -q --verify HEAD >/dev/null && git diff --cached --quiet || "
                    "git -c user.name=eval -c user.email=eval@example.invalid "
@@ -169,19 +176,22 @@ def main():
         "skills": {"enablePiUser": False, "customDirectories": [str(vdir / "skills")]},
         "ttsr": {"disabledRules": disabled},
         "advisor": {"enabled": False},
-        # relay を死んだ port へ向け、評価中の browser.open が利用者の Chrome に触れないようにする
+        # 評価中の browser.open が利用者の Chrome に触れないよう relay の接続先を応答しない port に設定
         "browser": {"relayUrl": "http://127.0.0.1:9"},
     }
     if (vdir / "overlay.json").exists():
         merge(overlay, json.loads((vdir / "overlay.json").read_text()))
     (run / "overlay.yml").write_text(json.dumps(overlay, ensure_ascii=False))
-    # session を run の中に保存する。--no-session では eval の commit の journal が無く、commit が毎回失敗して手順が増える
+    # run の中への session の保存
+    # eval の commit の journal を持たない --no-session による毎回の commit 失敗と手順の増加
     base = ["omp", "-p", "--mode", "json", "--session-dir", str(run / "session"), "--config", str(run / "overlay.yml"), *MODELS[model]]
     append = vdir / "append.md"
     if append.exists() and append.read_text().strip():
         base += ["--append-system-prompt", str(append)]
-    # dotfiles-omp は PI_CONFIG_FILES が無いと配備した managed.yml を足し、評価を走らせる session からも継承される。
-    # 変種が印を持つときだけ載せ、他の変種には空を渡して足させない
+    # 印のある変種にだけ managed.yml を PI_CONFIG_FILES で指定
+    # PI_CONFIG_FILES がないと配備した managed.yml を追加する dotfiles-omp
+    # 評価を走らせる session からも引き継がれる PI_CONFIG_FILES
+    # 他の変種には空の PI_CONFIG_FILES を渡して managed.yml の追加を防止
     managed = pathlib.Path.home() / ".omp" / "agent" / "managed.yml"
     env = {**os.environ, "PI_CONFIG_FILES": str(managed) if (vdir / "managed").exists() else ""}
     codes, t0 = [], time.time()
@@ -198,7 +208,7 @@ def main():
         if (tdir / "teardown.sh").exists():
             subprocess.run(["bash", str(tdir / "teardown.sh"), str(run)], cwd=repo, timeout=60)
     finally:
-        # teardown が止め損ねた setup のプロセスを、途中で失敗した走行でも残さない
+        # 走行が途中で失敗した場合も teardown が止め損ねた setup のプロセスを停止
         pids = run / "setup.pids"
         kill(int(pid) for pid in (pids.read_text().split() if pids.exists() else []) if pid.isdigit())
     code = codes[0] if len(codes) == 1 else codes

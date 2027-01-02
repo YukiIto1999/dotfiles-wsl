@@ -35,7 +35,7 @@ let
     && !(cfg.fileSystems ? "/mnt/g")
     && lib.intersectLists tasks (scheduled cfg) == [ ];
 
-  # 同じ C: 一台の配置で、担当しない処理の保存先と鍵が渡らないことを確かめる。
+  # 同じ C: 一台に配置しても担当外の処理の保存先と鍵が渡らないことの確認
   laptop =
     sync: backup:
     (personal.extendModules {

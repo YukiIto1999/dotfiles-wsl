@@ -1,4 +1,6 @@
-"""固定した SOPS の宣言と暗号文を照合し、必要なときだけホスト鍵で復号を試す。"""
+"""固定した SOPS の宣言と暗号文の照合
+必要なときだけホスト鍵で復号を試行
+"""
 
 import json
 import os
@@ -15,7 +17,8 @@ ASSETS = Path("@assets@")
 KEY_DIR = Path("/var/lib/sops-nix")
 AGE = "@age@/bin/age"
 SOPS = "@sops@/bin/sops"
-# SOPS の既定の鍵と plugin の探索先。呼び出し元の環境や作業ディレクトリを使わない。
+# SOPS の既定の鍵と plugin の探索先
+# 呼び出し元の環境や作業ディレクトリは使用不可
 EMPTY = "@empty@"
 ENV = {"PATH": EMPTY, "HOME": EMPTY, "XDG_CONFIG_HOME": EMPTY}
 HOST_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
@@ -30,7 +33,7 @@ USAGE = """usage: dotfiles-sops-check --policy
 
 
 class Invalid(Exception):
-    """鍵や入力を含めず、そのまま表示できる診断だけを渡す。"""
+    """鍵や入力を含まずそのまま表示できる診断だけの受け渡し"""
 
 
 def unique_mapping(pairs):
@@ -43,7 +46,7 @@ def unique_mapping(pairs):
 
 
 class PolicyLoader(yaml.SafeLoader):
-    # 通常の load は alias を展開し、同じ文字列の直書きと区別できなくなる。
+    # 通常の load では alias が展開されるため同じ文字列の直書きとの区別は不可
     def compose_node(self, parent, index):
         event = self.peek_event()
         if isinstance(event, yaml.AliasEvent):
@@ -73,7 +76,8 @@ PolicyLoader.add_constructor("anchor", lambda _, node: (node.anchor, node.value)
 
 
 def run(args, reason, *, env=ENV, stdout=subprocess.DEVNULL, pass_fds=()):
-    # ツールの診断には入力の断片が含まれ得る。復号結果も取り込まない。
+    # 入力の断片を含む可能性があるためツールの診断は取り込み対象外
+    # 復号結果も取り込み対象外
     result = subprocess.run(args, env=env, cwd=EMPTY, pass_fds=pass_fds,
                             stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.DEVNULL)
     if result.returncode:
@@ -92,7 +96,8 @@ def recipients(policy):
         raise Invalid("recovery 一つと host-<host-id> 一つ以上を登録してください")
     if len(set(keys.values())) != len(keys) or not all(re.fullmatch("age1[a-z0-9]{58}", key) for key in keys.values()):
         raise Invalid("age の公開鍵に重複または形式の誤りがあります")
-    # alias の順序だけは問わない。それ以外の規則や別の鍵グループは許さない。
+    # alias の順序だけは不問
+    # ほかの規則や別の鍵グループは不可
     try:
         aliases = policy["creation_rules"][0]["key_groups"][0]["age"]
     except (KeyError, IndexError, TypeError):
@@ -103,7 +108,7 @@ def recipients(policy):
     if (not isinstance(aliases, list) or not all(isinstance(ref, tuple) for ref in aliases)
             or sorted(aliases) != sorted((name,) for name in keys)):
         raise Invalid("creation_rules から各 anchor を alias で一度ずつ参照してください")
-    # 形式だけでなく、全公開鍵を age 自身が受理するかを空の入力で確かめる。
+    # 形式の確認に加えて空の入力で age 自身がすべての公開鍵を受理するかを確認
     args = [AGE, "--encrypt"]
     for key in keys.values():
         args.extend(["--recipient", key])
@@ -112,7 +117,7 @@ def recipients(policy):
 
 
 def check_metadata(document, keys):
-    # SOPS 側で大文字小文字を区別せずに読まれても、別の鍵の指定が混ざらないようにする。
+    # SOPS が大文字と小文字を区別せずに読んでも別の鍵の指定が混ざるのを防止
     if not isinstance(document, dict) or [key for key in document if key.casefold() == "sops"] != ["sops"]:
         raise Invalid("secrets.json には sops metadata を一つだけ置いてください")
     metadata = document["sops"]
@@ -135,7 +140,8 @@ def check_metadata(document, keys):
 
 
 def open_path(path, *, directory=False):
-    # 途中のディレクトリを含めて symlink を辿らない。以降の処理にも開いた対象だけを渡す。
+    # 途中のディレクトリも含めて symlink を辿るのは禁止
+    # 以降の処理に渡す対象は開いたものに限定
     flags = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open("/", flags)
     try:
@@ -173,7 +179,8 @@ def check_key(assets, key_dir, dir_owner, key_owner, host, keys):
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise Invalid("key.txt は他にリンクのない通常ファイルにしてください")
         check_permissions(info, key_owner, 0o400, "key.txt")
-        # age-keygen と SOPS に同じ検査済みの inode を渡す。秘密鍵を引数や環境変数に載せない。
+        # age-keygen と SOPS に渡すのは検査済みの同一の inode
+        # 秘密鍵は引数や環境変数での受け渡し不可
         identity = f"/proc/self/fd/{fd}"
         public = run([AGE + "-keygen", "-y", identity], "key.txt を age が読み取れません",
                      stdout=subprocess.PIPE, pass_fds=(fd,)).decode("ascii").splitlines()

@@ -8,7 +8,8 @@
 let
   cfg = config.dotfiles;
   ws = cfg.workstation;
-  # 照合の答えを得られなかった終了。照合の内容の失敗と分け、時間を置いてやり直す
+  # 照合の答えを得られなかった場合の終了状態
+  # 照合が成り立たなかった場合と区別し時間を置いて再試行
   unansweredStatus = 75;
 
   check = lib.types.submodule {
@@ -49,9 +50,10 @@ let
     lib.nameValuePair (unitName name) {
       Unit = {
         Description = spec.description;
-        # 配備の切替が、やり直しを待つ間の oneshot を起こし直して完了まで待たないようにする
+        # 配備の切替時は再試行待ちの oneshot を再起動せず完了待ちを回避
         X-SwitchMethod = "keep-old";
-        # 答えを得られない終了のやり直しは数回で止め、失敗のまま次の定時の起動を待つ
+        # 答えを得られずに終了した場合は再試行を数回に制限
+        # その後は失敗のまま次の定時起動まで待機
         StartLimitIntervalSec = "12h";
         StartLimitBurst = 4;
       };
@@ -84,8 +86,10 @@ let
     };
 in
 {
-  # project の内容ではなく外の状態に依存し、commit の受入では判定しない照合（固定した依存の取り下げなど）。
-  # 失敗は unit の失敗として残り、dotfiles-doctor が FAIL として示す
+  # 固定した依存の取り下げなど project の内容ではなく外部の状態に依存する照合
+  # commit の受入時は判定の対象外
+  # unit の失敗として残る照合の失敗
+  # dotfiles-doctor では FAIL と表示
   options.dotfiles.toolchain.projectChecks = lib.mkOption {
     type = lib.types.attrsOf check;
     default = { };

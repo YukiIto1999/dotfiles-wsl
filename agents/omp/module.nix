@@ -33,8 +33,10 @@ let
       rootMarkers = [ "." ];
     }
     // lib.optionalAttrs (initializationOptions != { }) { initOptions = initializationOptions; };
-  # OMP 組込みの typescript-native は tsc（project の node_modules か、PATH では tsgo への link）を起動し、
-  # 同じ project で tsgo と二重に常駐する（2026-11-28 の book-props で tsc と tsgo が各約 240 MB）
+  # OMP 組込みの typescript-native が起動する tsc
+  # 起動元は project の node_modules か PATH 上の tsgo への link
+  # 同じ project での tsgo との二重常駐
+  # 2026-11-28 の book-props でのメモリ使用量は tsc と tsgo がそれぞれ約 240 MB
   duplicateBuiltinLsp = lib.optionalAttrs (cfg.toolchain.lsp ? typescript) {
     typescript-native.disabled = true;
   };
@@ -127,8 +129,9 @@ let
     + " "
     + lib.escapeShellArg "${ws.dotfilesDir}/secrets/sops/assets/secrets.json";
 
-  # 標準 provider の google は Gemini API の有料キー（Google AI プランの月次クレジットを充当）で使う。
-  # Antigravity や Gemini CLI のログインを流用する provider は Google の規約違反になるため使わない
+  # 標準 provider の google には Gemini API の有料キーを使用
+  # 利用料に Google AI プランの月次クレジットを充当
+  # Antigravity や Gemini CLI のログインを流用する provider は Google の規約に違反するため使用不可
   sopsCredentials =
     lib.genAttrs [ "keenable" "exa" ] (provider: {
       apiKey = keyFromSops provider;
@@ -145,8 +148,9 @@ let
       };
   };
 
-  # config.yml は利用者と OMP が書き換える。無いときだけ seed を置く。
-  # models.yml は既存の provider を残したまま、宣言した任意 provider の欠けを補い、sops から読む資格情報の取得方法をそろえる
+  # 利用者と OMP が書き換える config.yml がないときだけ seed を配置
+  # models.yml では既存の provider を残し宣言した任意 provider のうち不足分を追加
+  # sops から資格情報を取得する方法の統一
   installOmpFiles = pkgs.writeShellApplication {
     name = "dotfiles-omp-files";
     runtimeInputs = [
@@ -205,7 +209,7 @@ in
         ".omp/agent/lsp.json".source = lspConfig;
         ".omp/agent/WATCHDOG.yml".source = ./watchdog.yml;
       };
-      # 初期設定には本人のモデルの割り当てと、SOPS で鍵を読むコマンドがある。
+      # 本人のモデルの割り当てと SOPS で鍵を読むコマンドを含む初期設定
       home.activation.ompFiles = lib.mkIf ws.withSecrets (
         lib.hm.dag.entryAfter [ "writeBoundary" ] (lib.getExe installOmpFiles)
       );

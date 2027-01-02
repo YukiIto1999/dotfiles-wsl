@@ -8,7 +8,8 @@
 let
   ws = config.dotfiles.workstation;
   cfg = ws.wsl.notes;
-  # ドライブ直下や相対指定を許さない。実ディレクトリとリンクの検査は Windows 側が担う。
+  # ドライブ直下の指定や相対指定は不可
+  # Windows 側での実ディレクトリとリンクの検査
   directory = lib.types.addCheck lib.types.str (
     value:
     builtins.match ''[a-zA-Z]:\\[^/\\:*?"<>|%[:cntrl:]]+(\\[^/\\:*?"<>|%[:cntrl:]]+)*'' value != null
@@ -75,6 +76,7 @@ in
   config.environment.etc = lib.mkIf cfg.enable {
     "dotfiles/notes.json".source = pkgs.writeText "notes.json" (builtins.toJSON layout);
   };
-  # DPAPI の鍵は Windows のユーザーごとに登録し直す。復旧に同じパスワードを使う。
+  # Windows のユーザーごとに登録し直す DPAPI の鍵
+  # 復旧時も同じパスワードを使用
   config.sops.secrets.${password} = lib.mkIf cfg.backup { owner = ws.username; };
 }

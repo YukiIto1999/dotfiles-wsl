@@ -26,7 +26,7 @@ def parse(run):
     calls, texts, turns, final, models = [], [], 0, "", {}
     for e in events:
         if e["type"] == "eval_turn":
-            final = ""  # 最後の発言に応答が無い走行で、前の発言への応答を最終応答と読まない
+            final = ""  # 最後の発言に応答がない走行では前の発言への応答を最終応答から除外
             continue
         m = e["message"]
         if m.get("role") != "assistant":
@@ -67,12 +67,13 @@ def main():
             continue
         out = run / "result.json"
         res = json.loads(out.read_text()) if out.exists() and not force else {}
-        # models の無い古い結果は作り直す
+        # models の無い古い結果の作り直し
         if "models" not in res:
             meta = json.loads((run / "meta.json").read_text())
             summary, calls = parse(run)
             (run / "calls.json").write_text(json.dumps(calls, ensure_ascii=False, indent=1))
-            # 判定の script が JSON を出した後に失敗しても、その JSON を合格に使わない。終了 status を別に残す
+            # 判定 script が JSON を出力した後に失敗した場合もその JSON による合格判定は不可
+            # 終了 status は別に記録
             check = {"error": "check.sh is missing"}
             script = root / "tasks" / meta["task"] / "check.sh"
             if script.exists():

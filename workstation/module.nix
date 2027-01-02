@@ -63,7 +63,7 @@ in
     standardDir = lib.mkOption {
       type = lib.types.str;
       readOnly = true;
-      # agents/AGENTS.md が本文の置き場として同じ path を名指すため、設定で skill だけを別の checkout へ向けない
+      # agents/AGENTS.md が本文の置き場に同じ path を指定しているため skill だけを別の checkout に向ける設定は不可
       default = "${cfg.homeDir}/environment/architecture-standard";
       description = "agent が本文と skill を読む architecture-standard の checkout の絶対パス。";
     };

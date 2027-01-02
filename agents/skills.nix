@@ -1,5 +1,5 @@
-# 採用した upstream Skill の ID から、固定した flake input の中の directory への対応。
-# upstream の追加による採用集合の暗黙変更を防ぐため directory の自動列挙は不採用
+# 採用した upstream Skill の ID から固定した flake input 内の directory への対応
+# upstream に追加があっても採用対象が暗黙に変わらないよう directory の自動列挙は不採用
 { inputs }:
 
 let
@@ -28,7 +28,7 @@ from inputs.orca {
   writing-for-agents = "skills/productivity/writing-for-agents";
 }
 // from inputs.pstackSkills {
-  # TLA+ の検査結果は statechart で読む手順のため、相対参照先の statechart を同じ固定 source から配備する
+  # TLA+ の検査結果を statechart で読む手順に合わせて相対参照先の statechart を同じ固定 source から配備
   create-formal-verification-skill = "pstack/skills/create-formal-verification-skill";
   maintain-formal-verification-skill = "pstack/skills/maintain-formal-verification-skill";
   statechart = "pstack/skills/statechart";

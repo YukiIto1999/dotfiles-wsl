@@ -25,9 +25,10 @@ let
   + lib.optionalString (
     wsl.windowsConfig.swapGiB != null
   ) "swap=${toString wsl.windowsConfig.swapGiB}GB\n"
-  # instanceIdleTimeout: wsl.exe の client が無くなっても、systemd の service、timer、container を動かし続ける。
-  # autoMemoryReclaim: VM の CPU が 2 分続けて 0.5% 以下のときだけ動くので作業中の cache は残り、
-  # 作業が止まった後に cache を少しずつ Windows へ返す（既定の dropCache は一度に全部捨てる）
+  # wsl.exe の client がなくなっても systemd の service・timer・container を動かし続ける instanceIdleTimeout
+  # VM の CPU 使用率が 2 分続けて 0.5% 以下のときだけ動くため作業中の cache を残す autoMemoryReclaim
+  # 作業が止まった後に Windows へ少しずつ返す cache
+  # cache を一度に全部捨てる既定の dropCache
   + ''
 
     [general]
@@ -53,10 +54,12 @@ let
     '';
   };
 
-  # Windows 側でアプリが volume を作り直す drive は、つないだままだと古い接続が ENODEV（No such device）で残る
-  # （2026-12-05 に GoogleDriveFS の再起動で起きた）。読めなくなった drive だけを外し、次に開くときに新しくつなぐ。
-  # 使わない間に外す x-systemd.idle-timeout は使わない。umount は root の disk へ溜まった書き込みが片付くまで kernel の中で待ち
-  # （2026-12-31 の計測で 9 分）、その間は / を bind する sandbox（Nix の build、bwrap）がどれも始まらない
+  # drive をつないだまま Windows 側のアプリが volume を作り直すと ENODEV（No such device）で残る古い接続
+  # 2026-12-05 に GoogleDriveFS の再起動で発生
+  # 読めなくなった drive だけを取り外し次に開くときに再接続
+  # 未使用時に drive を外す x-systemd.idle-timeout は不採用
+  # root の disk への書き込みの滞りが解消するまで kernel 内で待つ umount（2026-12-31 の計測で 9 分）
+  # 待機中は / を bind するどの sandbox（Nix の build・bwrap）も起動不可
   driveLetters = map (drive: lib.toLower (lib.substring 0 1 drive)) wsl.extraDrives;
   driveReconnect = pkgs.writeShellScript "dotfiles-drive-reconnect" ''
     set -euo pipefail
@@ -123,7 +126,9 @@ in
     };
     nameservers = lib.mkOption {
       type = lib.types.nonEmptyListOf lib.types.str;
-      # WSL の DNS tunneling の受付。Windows の DNS client へ hvsocket で渡すため NAT の UDP を通らず、Windows と VPN の DNS 設定に従う
+      # WSL の DNS tunneling の受付先
+      # hvsocket で Windows の DNS client に渡すため NAT の UDP を通らない経路
+      # Windows と VPN の DNS 設定に従う名前解決
       default = [ "10.255.255.254" ];
       description = "systemd-resolved が先頭から使い、応答が無ければ次へ切り替える上流 resolver の一覧";
     };
@@ -210,13 +215,13 @@ in
     wslConf = {
       boot.systemd = true;
       interop.appendWindowsPath = false;
-      # /etc/resolv.conf は systemd-resolved の stub が持つ
+      # systemd-resolved の stub が持つ /etc/resolv.conf
       network.generateResolvConf = false;
     };
   };
 
-  # WSLは各起動要求をsystemd user sessionへ同期する。自動終了後の次回起動でも
-  # user managerとruntime directoryを先に確立できるよう、両方を宣言的に維持する。
+  # WSL による各起動要求の systemd user session への同期
+  # 自動終了後の次回起動でも先に確立できるように user manager と runtime directory を宣言的に維持
   config.users.users.${cfg.username}.linger = true;
   config.users.users.root.linger = true;
 
@@ -241,7 +246,7 @@ in
     serviceConfig = {
       Type = "oneshot";
       ExecStart = driveReconnect;
-      # 毎分の開始と終了を journal に残さない
+      # 毎分の開始と終了を journal に残さない設定
       LogLevelMax = "notice";
     };
   };
@@ -253,13 +258,15 @@ in
     };
   };
 
-  # WSL の NAT は新しい flow の最初の packet を時々落とし（2026-11-27 の計測で 0.2〜0.8%）、glibc はその度に 5 秒待っていた。
-  # nsncd はキャッシュしないので、キャッシュする systemd-resolved を前に置き、上流は NAT を通らない WSL の DNS tunneling を先頭にする
+  # 新しい flow の最初の packet を時々落とす WSL の NAT（2026-11-27 の計測で 0.2〜0.8%）
+  # そのたびに発生していた glibc の 5 秒待ち
+  # キャッシュしない nsncd の前にキャッシュを担う systemd-resolved を配置
+  # 上流の先頭には NAT を通らない WSL の DNS tunneling を指定
   config.networking.nameservers = wsl.nameservers;
   config.services.resolved = {
     enable = true;
     settings.Resolve = {
-      # NAT の内側には応答する相手がいないので、multicast の名前解決は送らない
+      # NAT の内側に応答する相手がいないため multicast による名前解決の問い合わせは送信対象外
       LLMNR = false;
       MulticastDNS = false;
     };

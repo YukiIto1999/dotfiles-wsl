@@ -1,4 +1,4 @@
-"""新しい NixOS-WSL に開発環境のリポジトリをそろえる。"""
+"""新しい NixOS-WSL への開発環境用リポジトリの配置"""
 
 import argparse
 import json

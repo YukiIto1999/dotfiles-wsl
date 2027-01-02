@@ -1,6 +1,6 @@
 {
   time.timeZone = "Asia/Tokyo";
 
-  # supportedLocales は defaultLocale から導かれるので、生成する locale を別に列挙しない
+  # supportedLocales は defaultLocale から導かれるため生成する locale の一覧は別途不要
   i18n.defaultLocale = "ja_JP.UTF-8";
 }

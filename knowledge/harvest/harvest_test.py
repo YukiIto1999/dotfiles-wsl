@@ -29,8 +29,9 @@ EXISTING = "作業報告は日本語で書く。"
 PENDING_CORRECTION = "保留中の確認が済むまで変更を公開しない。"
 CANCEL_CORRECTION = "取消の確認を挟んでから次の変更へ進む。"
 SECOND_CORRECTION = "別の project でも focused check を先に通す。"
-# 将来の別 session で同じ判断を迫られる場面を書けない発言。その場の禁止と許可、状況に依る優先度と締切、
-# 個人名、正本へ入れるよう求めた規律、製品仕様である
+# 将来の別 session で同じ判断を迫られる場面を書けない発言
+# その場での禁止と許可・状況によって変わる優先度と締切
+# 個人名・正本に入れるよう求めた規律・製品仕様
 NEGATIVES = [
     "モデルの切り替えは許可しない。現行のモデルのまま続けてください。",
     "git 履歴は全面的に直してよい",
@@ -77,7 +78,9 @@ LEAKS = [
 ]
 
 
-# 利用者の訂正、進捗の問い合わせ、注入された記憶、既存の記憶と同じ発言、将来の場面を書けない発言を一つの session に並べる
+# 一つの session に並べた発言と記憶
+# 利用者の訂正・進捗の問い合わせ・注入された記憶
+# 既存の記憶と同じ発言・将来の場面を書けない発言
 ENTRIES = [
     user("u0000001", "2026-09-29T10:00:00", CORRECTION),
     assistant("a0000001", "2026-09-29T10:01:00", "応答の本文"),
@@ -102,8 +105,11 @@ ENTRIES = [
     *LEAKS,
 ]
 
-# 発言をすべて候補にする model の代わり。将来の場面は訂正と既存の記憶と同じ発言にだけ書き、他は空にする。
-# FAKE_OMP_BROKEN は最初の応答から順に置き換える結果で、null は結果を返さずに終えた model を表す
+# 発言をすべて候補にする model の代わり
+# 将来の場面を記すのは訂正と既存の記憶と同じ発言
+# それ以外の発言では将来の場面は空欄
+# FAKE_OMP_BROKEN は最初の応答から順に差し替える結果の一覧
+# null が表すのは結果を返さずに終了した model
 FAKE_OMP = f"""\
 import json, os, re, sys
 material = sys.stdin.read()
@@ -250,7 +256,7 @@ class HarvestTest(unittest.TestCase):
         directory.mkdir(parents=True)
         self.session_file = directory / f"2026-09-29T10-00-00-000Z_{SESSION}.jsonl"
         self.write_session(ENTRIES)
-        # subagent の記録は親 session の隣の directory に置かれ、利用者の発言ではない
+        # 親 session の隣の directory に置かれるのは利用者の発言ではなく subagent の記録
         nested = directory / self.session_file.stem
         nested.mkdir()
         (nested / "Scout.jsonl").write_text(
@@ -306,7 +312,7 @@ class HarvestTest(unittest.TestCase):
             *entries,
         ]
         self.session_file.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
-        # 実時刻に依らず、file の更新時刻を最後の entry に合わせる
+        # 実時刻に依らず最後の entry に合わせた file の更新時刻
         last = datetime.fromisoformat(entries[-1]["timestamp"].replace("Z", "+00:00")).timestamp()
         os.utime(self.session_file, (last, last))
 
@@ -370,7 +376,9 @@ class HarvestTest(unittest.TestCase):
         return {document["source"] for document in self.backend()["documents"].values()}
 
     def backend_complete(self, persist_documents: bool = True) -> None:
-        """backend が保留中の保存を確定する。document を書く前に operation だけ完了した状態も作れる。"""
+        """backend による保留中の保存の確定
+        document を書く前に operation だけが完了した状態も作成可能
+        """
         store = self.backend()
         for operation in store["operations"].values():
             if operation["state"] == "pending":
@@ -389,7 +397,8 @@ class HarvestTest(unittest.TestCase):
     def test_only_a_new_user_correction_is_saved_with_its_locator(self):
         output = self.run_harvest()
 
-        # 将来の場面は判定にだけ使い、保存する本文には含めない
+        # 将来の場面は判定にだけ使用
+        # 保存する本文からは除外
         self.assertEqual(self.calls("save"), [{
             "cwd": str(self.project),
             "content": CORRECTION,
@@ -676,7 +685,7 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual(self.cursor(), NOW.isoformat())
 
     def previous_state(self) -> bytes:
-        """未確認の receipt を持つ state を置き、その bytes を返す。"""
+        """未確認の receipt を持つ state の配置とその bytes の返却"""
         self.environment({"FAKE_SAVE_PENDING": "1"})
         self.run_harvest()
         del os.environ["FAKE_SAVE_PENDING"]

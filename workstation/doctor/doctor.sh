@@ -91,7 +91,9 @@ if [ -n "$slice_cgroup" ]; then
     if xargs -r -I{} cat /proc/{}/cmdline <"$procs" 2>/dev/null | tr '\0' ' ' | grep -q -e __omp_worker_daemon -e '-dotfiles-omp '; then
       continue
     fi
-    # heavy-run の走行は自分の scope に agent を持たず、呼び手の cgroup を HEAVY_RUN_OWNER に持つ。呼び手に process が残る間は走行中
+    # 自分の scope に agent を持たない heavy-run
+    # HEAVY_RUN_OWNER に設定された呼び手の cgroup
+    # 呼び手に process が残る間は走行中
     owner=$(xargs -r -I{} cat /proc/{}/environ <"$procs" 2>/dev/null | tr '\0' '\n' | sed -n 's/^HEAVY_RUN_OWNER=//p' | sed -n 1p)
     if [ -n "$owner" ] && [ -n "$(cat "/sys/fs/cgroup$owner/cgroup.procs" 2>/dev/null)" ]; then
       continue
@@ -111,7 +113,9 @@ for pid in $(pgrep -x omp 2>/dev/null); do
   file=$(find "/proc/$pid/fd" -maxdepth 1 -lname "$HOME/.omp/agent/sessions/*" -printf '%l\n' 2>/dev/null |
     grep -E "^$HOME/\.omp/agent/sessions/[^/]+/[^/]+\.jsonl$" | head -n 1)
   [ -n "$file" ] || continue
-  # 起動時の接続先。別プロファイルと明示的に接続先を指定した session は対象外。環境の値は表示しない。
+  # 起動時の接続先
+  # 別プロファイルを使うか接続先を明示的に指定した session は対象外
+  # 環境変数の値は非表示
   if grep -zFxq "HOME=$HOME" "/proc/$pid/environ" 2>/dev/null &&
      ! grep -zEq '^(OMP_AUTH_BROKER_URL=|(PI_CODING_AGENT_DIR|PI_CONFIG_DIR|OMP_PROFILE|PI_PROFILE)=.)' "/proc/$pid/environ" 2>/dev/null &&
      ! grep -zEq '^--profile(=|$)' "/proc/$pid/cmdline" 2>/dev/null; then

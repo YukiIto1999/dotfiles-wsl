@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 
-# 4317/4318 は AI CLI 利用量の collector が使うため、Dashboard は旧来の 18889/18890 で OTLP を受ける
+# AI CLI 利用量の collector が 4317/4318 を使うため Dashboard は旧来の 18889/18890 で OTLP を受信
 readonly frontend_url=http://127.0.0.1:18888
 readonly otlp_grpc_url=http://127.0.0.1:18889
 readonly otlp_http_url=http://127.0.0.1:18890
@@ -51,11 +51,11 @@ runtime_root=${XDG_RUNTIME_DIR:?aspire-dashboard requires XDG_RUNTIME_DIR}
 state=$runtime_root/aspire-dashboard
 lock=$runtime_root/aspire-dashboard.lock
 
-# run の後片付けと signal 転送が参照する
+# run の後片付けと signal 転送で参照する変数
 run_data=''
 run_child=''
 run_signalled=0
-# locate_run が検証した、資格情報を環境に持つ CLI process
+# 環境に資格情報を持ち locate_run が検証した CLI process
 run_pid=''
 located_id=''
 
@@ -63,8 +63,8 @@ random_hex() {
   od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
 }
 
-# 資格情報は file に書かず、起動した CLI process の環境だけに置く。
-# 同じ user だけが読める /proc/PID/environ から、値を argv に載せずに取り出す
+# 資格情報は file に書かず起動した CLI process の環境だけに保持
+# 同じ user だけが読める /proc/PID/environ から値を argv に載せずに取得
 env_value() {
   local entry
   while IFS= read -r -d '' entry; do
@@ -76,7 +76,7 @@ env_value() {
   return 1
 }
 
-# run の wrapper と Dashboard の process group が lock を持つ間だけ稼働中とみなす
+# run の wrapper と Dashboard の process group が lock を持つ間だけ稼働中と判定
 lock_held() {
   local fd
   [[ -e $lock ]] || return 1
@@ -88,8 +88,9 @@ lock_held() {
   exec {fd}<&-
 }
 
-# 記録した pid が今回の run の CLI であることを、環境の run ID で確かめる。
-# 1 は未起動、2 は起動中または記録の検証前
+# 記録した pid が今回の run の CLI を指すか環境の run ID で確認
+# 1 は未起動
+# 2 は起動中か記録の検証前
 locate_run() {
   local pid id
   lock_held || return 1
@@ -120,8 +121,9 @@ except OSError:
 ' "$1" "$2"
 }
 
-# 今回の browser token を受理した応答だけを、自分の Dashboard の受付とみなす。応答の API key は捨てる
-# 利用者の curlrc の trace や proxy が token を記録・転送しないよう、既定設定を読まない
+# 今回の browser token を受理した応答だけを自分の Dashboard による受付と判定
+# 応答に含まれる API key は破棄
+# 利用者の curlrc の trace や proxy が token を記録・転送しないよう既定設定の読み込みを省略
 dashboard_accepts() {
   local token code
   token=$(env_value "$run_pid" DASHBOARD__FRONTEND__BROWSERTOKEN) || return 1
@@ -154,7 +156,8 @@ stop_group() {
   kill -KILL -- "-$pgid" 2>/dev/null || true
 }
 
-# data の所在の記録は data を消せた後に消し、消せなかった data を次の run か stop が回収できるようにする
+# data の所在を示す記録は data を消せた後にだけ削除
+# 消せなかった data を次の run か stop で回収できるよう記録を保持
 run_cleanup() {
   if [[ -n $run_child ]]; then
     stop_group "$run_child"
@@ -166,7 +169,7 @@ run_cleanup() {
   rm -rf -- "$state"
 }
 
-# setsid が session を作る前は process group が無いため、子の pid へ直接送る
+# setsid が session を作る前は process group がないため子の pid へ直接送信
 signal_run_child() {
   kill -TERM -- "-$run_child" 2>/dev/null || kill -TERM "$run_child" 2>/dev/null || true
 }
@@ -178,7 +181,8 @@ run_signal() {
   fi
 }
 
-# wrapper が強制終了した run の残りを、lock を持つ側だけが消す。記録した自分の一時 directory 以外は消さない
+# wrapper が強制終了した run の残りは lock を持つ側だけが削除
+# 削除対象は記録した自分の一時 directory に限定
 remove_previous_run() {
   local previous
   if [[ -f $state/data-dir ]]; then
@@ -218,12 +222,15 @@ cmd_run() {
 
   printf '%s\n' 'aspire-dashboard: read with "aspire-dashboard otel", send with "aspire-dashboard exec -- COMMAND"' >&2
 
-  # 端末の Ctrl+C は wrapper だけが受け、Dashboard を含む process group 全体へ TERM を送る。
-  # wrapper が強制終了しても、pdeathsig で CLI が止まり、CLI の監視で Dashboard も止まる。
-  # project の aspire.config.json を読まないよう、CWD は私有 directory に置く。
-  # None mode の一時 SQLite と CLI の log は TMPDIR の下に作られ、異常終了時も次の run か stop が消す。
-  # browser token と OTLP key は環境変数だけで渡す。telemetry API key は CLI が生成し、otel は token から交換する。
-  # ASP.NET Core の request log は login URL の query を記録するため Warning 以上に絞る
+  # 端末の Ctrl+C は wrapper だけが受け取り Dashboard を含む process group 全体へ TERM を送信
+  # wrapper が強制終了しても pdeathsig で CLI が止まり CLI の監視で Dashboard も停止
+  # project の aspire.config.json を読まないよう CWD を私有 directory に設定
+  # None mode の一時 SQLite と CLI の log は TMPDIR の下に作成
+  # 異常終了時も次の run か stop で削除
+  # browser token と OTLP key は環境変数だけで受け渡し
+  # telemetry API key は CLI が生成
+  # otel は token と引き換えに取得
+  # ASP.NET Core の request log は login URL の query を記録するため Warning 以上に限定
   cd -- "$state" || exit 1
   ASPIRE_DASHBOARD_RUN_ID=$run_id \
     DASHBOARD__FRONTEND__AUTHMODE=BrowserToken \
@@ -358,7 +365,7 @@ cmd_exec() {
     attributes+=,service.instance.id=$(random_hex 8)
   fi
 
-  # 信号別の設定が残ると別の collector へ送るため、送信先はこの Dashboard だけにする
+  # 信号別の設定が残ると別の collector へ送ってしまうため送信先をこの Dashboard だけに限定
   unset OTEL_EXPORTER_OTLP_TRACES_ENDPOINT OTEL_EXPORTER_OTLP_METRICS_ENDPOINT OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
   unset OTEL_EXPORTER_OTLP_TRACES_HEADERS OTEL_EXPORTER_OTLP_METRICS_HEADERS OTEL_EXPORTER_OTLP_LOGS_HEADERS
   unset OTEL_EXPORTER_OTLP_TRACES_PROTOCOL OTEL_EXPORTER_OTLP_METRICS_PROTOCOL OTEL_EXPORTER_OTLP_LOGS_PROTOCOL

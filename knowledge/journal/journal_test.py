@@ -95,7 +95,8 @@ def write_session(
     return path
 
 
-# model が受け取らない記録と、受け取ってはならない内容。どれも引用すれば捏造になる
+# model が受け取らない記録と受け取ってはならない内容
+# どれを引用しても捏造
 HIDDEN_REASONING = "内部推論の秘密"
 TOOL_ARGUMENT = "ツール引数の秘密"
 TOOL_OUTPUT = "ツール結果の本文"
@@ -103,7 +104,7 @@ INJECTED_MEMORY = "注入された記憶"
 AGENT_INSTRUCTION = "エージェントが書いた指示"
 SUBAGENT_TEXT = "サブエージェントの本文"
 NEXT_DAY = "翌日の依頼"
-# 対象の記録。ID と、その記録に実在する引用の組
+# 対象の記録の ID とその記録に実在する引用の組
 FINAL_DECISION = "最終応答の決定"
 TOOL_INTENT = "Editing bootstrap"
 BESIDE_INJECTION = "注入の隣の本文"
@@ -131,9 +132,10 @@ def insight(title: str, *evidence: tuple[str, str], status: str = "supported") -
 INSIGHT_0921 = insight("前々日の知見", C_REQUEST)
 INSIGHT_0922 = insight("前日の知見", A_PREVIOUS)
 INSIGHT_0923 = insight("境界の知見", A_BOUNDARY, A_FINAL)
-# 後の日の材料は前の日の発言を背景として含む。先に当てはまる rule が選ばれるため新しい日の根拠を先に並べる
+# 後の日の材料に背景として含まれる前の日の発言
+# 先に当てはまる rule が選ばれるため根拠は日付の新しい順
 ROUTES = ((A_BOUNDARY[1], INSIGHT_0923), (A_PREVIOUS[1], INSIGHT_0922), (C_REQUEST[1], INSIGHT_0921))
-# 旧形式の日誌。format marker を持たない
+# format marker を持たない旧形式の日誌
 LEGACY = "# 2026-09-22 testhost\n\n| project | session | request | 費用 (USD) |\n|---|---|---|---|\n| sample | 1 | 3 | 0.875 |\n"
 
 
@@ -142,7 +144,9 @@ def dropped_note(*counts: str) -> str:
 
 
 def malformed_items(base: dict) -> dict[str, object]:
-    """知見の 1 件に閉じた形の不正。応答全体は読める"""
+    """知見 1 件だけにある形式の不備
+    応答全体は読み取り可能
+    """
     return {
         "a missing field": {key: value for key, value in base.items() if key != "finding"},
         "an extra field": {**base, "score": 1},
@@ -163,9 +167,11 @@ def malformed_items(base: dict) -> dict[str, object]:
     }
 
 
-# journal が呼ぶ omp の代わり。system prompt の file 名で extract と synthesize を区別し、
-# 試験が書いた script の最初に当てはまる rule の応答をそのまま返す。意味の良し悪しは判定しない。
-# 文字列の応答は、結果を返さずに文章で終えた model を表す
+# journal が呼ぶ omp の代わり
+# system prompt の file 名による extract と synthesize の区別
+# 試験が書いた script で最初に当てはまる rule の応答をそのまま返却
+# 意味の良し悪しは判定対象外
+# 結果を返さずに文章で終えた model を表す文字列の応答
 FAKE_OMP = """\
 import json, os, sys
 from pathlib import Path
@@ -226,7 +232,9 @@ else:
     print(json.dumps({"subjects" if stage == "arrange" else "insights": []}))
 """
 
-# journal が呼ぶ dotfiles-memory の代わり。鍵ごとに一つの document を持ち、環境変数で失敗と処理中を再現する
+# journal が呼ぶ dotfiles-memory の代わり
+# 鍵ごとに一つずつ保持する document
+# 環境変数による失敗と処理中の再現
 FAKE_MEMORY = """\
 import hashlib, json, os, sys
 from pathlib import Path
@@ -354,7 +362,7 @@ class JournalTest(unittest.TestCase):
         }.items():
             os.environ[key] = value
 
-        # model を Git の work tree の中で呼ばないことの検査に使う
+        # Git の work tree 内で model が呼ばれないかを検査するためのプロジェクト
         self.project = self.workspace / "projects" / "sample"
         self.project.mkdir(parents=True)
         git("init", "-q", cwd=self.project)
@@ -379,7 +387,7 @@ class JournalTest(unittest.TestCase):
             user("a0000008", "2026-09-23T06:05:00", AGENT_INSTRUCTION, attribution="agent"),
             user("a0000006", "2026-09-24T06:00:00", NEXT_DAY),
         ])
-        # subagent の記録も session と同じ形で親 session の隣の directory に置かれる
+        # session と同じ形式で親 session の隣の directory に置かれる subagent の記録
         write_session(self.sessions, f"-projects-sample/{path_a.stem}", "Scout", self.project, "subagent", [
             user("s0000001", "2026-09-23T07:00:00", SUBAGENT_TEXT),
         ])
@@ -514,7 +522,7 @@ class JournalTest(unittest.TestCase):
         }
 
     def state(self) -> dict:
-        """公開済みの DAY の日誌について、local と remote の観測できる全ての状態"""
+        """公開済みの DAY の日誌について local と remote で観測できる全ての状態"""
         target = self.journal / DAY_FILE
         return {
             "file": target.read_bytes(),
@@ -526,7 +534,9 @@ class JournalTest(unittest.TestCase):
         }
 
     def refuses(self, extract: list, synthesize: list | None = None) -> str:
-        """model の出力を差し替えた DAY の再生成が失敗し、公開済みの日誌も remote も変わらないことの確認"""
+        """model の出力を差し替えると DAY の再生成に失敗するかの確認
+        公開済みの日誌にも remote にも変更がないかの確認
+        """
         before = self.state()
         self.script["extract"] = extract
         self.script["synthesize"] = synthesize or []
@@ -541,7 +551,9 @@ class JournalTest(unittest.TestCase):
         return errors.getvalue()
 
     def edited(self, extract: list, articles: list) -> tuple[str, list[str]]:
-        """編集が返す記事の一覧を差し替えた DAY の生成が成功し、公開された本文と stderr の行を返す"""
+        """編集が返す記事の一覧を差し替えて DAY の生成成功を確認
+        戻り値は公開された本文と stderr の各行
+        """
         self.script["extract"] = extract
         self.script["synthesize"] = [{"when": None, "reply": {"insights": articles}}]
         self.save_script()
@@ -570,7 +582,9 @@ class JournalTest(unittest.TestCase):
     def test_the_window_decides_what_the_model_sees_and_the_validated_insight_is_published(self):
         self.run_journal("--date", DAY.isoformat())
 
-        # 記録は session ごとの batch で渡る。対象の時間帯より前は背景、後や終了の瞬間は含まれない
+        # session ごとの batch で渡す記録
+        # 対象の時間帯より前の記録は背景
+        # 終了時刻以降の記録は対象外
         extract = self.calls("extract")
         self.assertEqual([self.parts(call)[0]["session"] for call in extract], [SESSION_A, SESSION_B])
         records = self.parts(extract[0])[1]
@@ -694,7 +708,7 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(receipt["source"], f"agent-journal:{DAY_FILE}#1")
 
         del os.environ["FAKE_MEMORY_PENDING"]
-        # 作業のない日だけを指定しても、前の実行の保存は確かめる
+        # 作業のない日だけを指定しても前回の実行分が保存されたかの確認
         status, stdout, _ = self.captured("--date", "2026-09-10")
         self.assertEqual(status, 0)
         self.assertIn(f"memory saved: agent-journal:{DAY_FILE}#1", stdout)
@@ -705,7 +719,7 @@ class JournalTest(unittest.TestCase):
         self.save_script()
         now = local("2026-09-24T06:00:00")
 
-        # 09-21 は model が失敗し、それより後の 09-22 と 09-23 は記録される
+        # 09-21 に model が失敗しても記録される後続の 09-22 と 09-23
         self.run_journal(now=now, status=1)
         self.assertEqual(self.published(), ["2026/0922/testhost.md", "2026/0923/testhost.md"])
 
@@ -717,7 +731,8 @@ class JournalTest(unittest.TestCase):
         )
 
     def test_the_model_never_runs_inside_a_git_work_tree(self):
-        # project memory は cwd の Git common directory から想起先を決める。work tree の中で呼ぶと記憶が model の入力に混ざる
+        # project memory が cwd の Git common directory から決める想起先
+        # work tree の中で呼ぶと model の入力に混ざる記憶
         previous = tempfile.tempdir
         tempfile.tempdir = str(self.project)
         self.addCleanup(setattr, tempfile, "tempdir", previous)
@@ -1037,7 +1052,7 @@ class JournalTest(unittest.TestCase):
             "a valid citation next to an invented one": [A_BOUNDARY, fabricated],
             "records from before the window only": [A_PREVIOUS],
         }
-        # 統合は渡された候補の引用をそのまま束ねるため、捨てた候補が編集へ渡れば本文に現れる
+        # 統合では渡された候補の引用をそのまま束ねるため捨てた候補も編集に渡れば本文に掲載
         self.script["synthesize"] = [{"when": None, "merge": "統合された知見"}]
         for name, citations in cases.items():
             with self.subTest(name):
@@ -1259,7 +1274,7 @@ class JournalTest(unittest.TestCase):
             self.assertIn(quote, document)
 
     def large_day(self) -> tuple[tuple[str, str], ...]:
-        """どの二つを並べても収まり、三つでは一回の入力を超える候補を返す抽出"""
+        """どの二つを並べても一回の入力に収まるが三つでは収まらない候補を返す抽出"""
         cited = (A_BOUNDARY, A_INTERIM, A_FINAL, A_BESIDE)
         padding = "detail " * (journal.SYNTHESIS_CHARS * 2 // 5 // 7)
         candidates = [{**insight(f"候補{number}", evidence), "explanation": padding} for number, evidence in enumerate(cited)]
@@ -1313,7 +1328,7 @@ class JournalTest(unittest.TestCase):
 
     def test_a_rejected_article_of_one_group_is_dropped_by_itself_and_the_other_groups_are_published(self):
         self.large_day()
-        # 候補 0 と 1 を受ける最初の組の応答だけが、渡していない引用を持つ
+        # 候補 0 と 1 を受ける最初の組の応答にだけ含まれる未提示の引用
         self.script["synthesize"] = [
             {"when": "候補0", "reply": {"insights": [insight("引用の誤った統合", (A_BOUNDARY[0], "存在しない発言"))]}},
             {"when": None, "merge": "統合された知見"},
@@ -1417,7 +1432,7 @@ class JournalTest(unittest.TestCase):
         kept = insight("末尾の知見", (cited, tail))
         invented = insight("引用の誤った候補", (cited, "存在しない発言"))
         unknown = insight("出典の誤った候補", (source(SESSION_D, "d9999999"), tail))
-        # 末尾の token は最後の batch にだけ含まれる
+        # 最後の batch にだけ含まれる末尾の token
         self.script["extract"] = self.route(tail, {"insights": [invented, kept, unknown]})
         self.script["synthesize"] = self.route(tail, {"insights": [kept]})
         self.save_script()
@@ -1435,7 +1450,9 @@ class JournalTest(unittest.TestCase):
         self.assertIn(tail, self.remote_file("2026/0925/testhost.md"))
 
     def script_three_dropped_candidates(self) -> None:
-        # session A は検証できる候補の隣で二件、session B は一件を捨てるため、日の合計は三件
+        # この日に捨てる候補は合計三件
+        # session A では検証できる候補の両隣の二件
+        # session B では一件
         self.script["extract"] = [
             {"when": A_BOUNDARY[1], "reply": {"insights": [
                 insight("引用の誤った候補", (A_BOUNDARY[0], "存在しない発言")),
@@ -1690,7 +1707,7 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(legacy.read_text(encoding="utf-8"), LEGACY)
         self.assertFalse(self.committed(LEGACY_FILE))
         self.assertIsNone(self.remote_file(LEGACY_FILE))
-        # 旧形式の日が失敗しても、他の日は記録される
+        # 旧形式の日の処理に失敗しても他の日は記録
         self.assertEqual(self.published(), ["2026/0921/testhost.md", "2026/0923/testhost.md"])
 
         self.run_journal("--date", "2026-09-22")
@@ -2031,7 +2048,8 @@ class SessionReaderTest(unittest.TestCase):
         self.assertEqual([(prompt.id, prompt.text) for prompt in session.prompts], list(raw.items()))
 
 
-# 引用に Markdown と HTML として解釈される記法を全て含む。見出し、HTML comment、長さの異なる fence、引用、空行、行末の空白
+# Markdown と HTML として解釈される記法を全て含む引用
+# 見出し・HTML comment・長さの異なる fence・引用・空行・行末の空白
 LITERAL_QUOTE = "\n".join([
     "<!-- caching disabled -->",
     "# 見出しに見える行",

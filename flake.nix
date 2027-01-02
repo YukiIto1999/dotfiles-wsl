@@ -16,7 +16,8 @@
 
     devenv.url = "github:cachix/devenv/b904dcb51fe48c30db250038241507f60752f222";
 
-    # client binary の供給元。provider 自身の固定 nixpkgs と Bun を使うため、host の nixpkgs へ follows させない
+    # client binary の供給元
+    # provider 自身が固定した nixpkgs と Bun を使うため host の nixpkgs への follows を除外
     llm-agents.url = "github:numtide/llm-agents.nix";
 
     orca = {
@@ -69,7 +70,7 @@
       inherit (nixpkgs) lib;
       pkgs = nixpkgs.legacyPackages.${system};
 
-      # hosts/ の file 名が host 名と networking.hostName になる
+      # host 名と networking.hostName になる hosts/ の file 名
       hostNames = map (lib.removeSuffix ".nix") (
         builtins.attrNames (
           lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".nix" name) (
@@ -133,7 +134,8 @@
       };
 
       checks.${system} = {
-        # treefmt は file の列挙が 10 秒を越えると整形の良否によらず落ちるので、disk が込む間も答えの変わらない nixfmt を直に呼ぶ
+        # disk が混んでも判定が変わらない nixfmt の直接呼び出し
+        # file の列挙が 10 秒を超えると整形の良否にかかわらず失敗する treefmt の回避
         format = runCheck "format" [ pkgs.nixfmt ] "find ${source} -name '*.nix' -exec nixfmt --check {} +";
         statix = runCheck "statix" [ pkgs.statix ] "statix check --config ${source}/statix.toml ${source}";
         deadnix = runCheck "deadnix" [ pkgs.deadnix ] "deadnix --fail ${source}";
@@ -155,7 +157,7 @@
             knowledge/journal/package/entry.sh \
             knowledge/harvest/package/entry.sh
         '';
-        # 各機体の構成の評価だけを強制し、system は build しない
+        # system の build を省いた各機体の構成の評価だけの強制
         evaluation = pkgs.writeText "nixos-toplevel-drv-paths" (
           lib.concatMapStringsSep "\n" (
             host:
@@ -201,18 +203,22 @@
         memory-runtime =
           runCheck "memory-runtime" [ pkgs.git ]
             "${memoryRuntime.python}/bin/python ${./knowledge/memory/runtime_test.py} ${./knowledge/memory/package}";
-        # 実機の disk に触れず、/sys の代わりの一時 directory で適用と復元を確かめる
+        # 実機の disk に触れず /sys の代わりに一時 directory を使って適用と復元を確かめるテスト
         disk-queue = runCheck "disk-queue" [ ] ''
           DISK_QUEUE=${
             lib.getExe (pkgs.callPackage ./workstation/storage/package.nix { })
           } bash ${./workstation/storage/fixture.sh}
         '';
-        # 配備する bash の承認の pattern が、止める command を止め、自分の process とファイルに絞った command を通す
+        # 配備する bash の承認 pattern の動作
+        # 止めるべき command の拒否
+        # 自分の process とファイルに絞った command の許可
         bash-interceptor = runCheck "bash-interceptor" [ pkgs.bun ] ''
           cp ${./agents/bash-interceptor.test.ts} bash-interceptor.test.ts
           OMP_MANAGED_CONFIG=${ompManagedConfig} bun test ./bash-interceptor.test.ts
         '';
-        # OMP が読む hook を bun で動かし、最初の依頼だけで想起と project の記録が起き、想起と Git の失敗や遅れが依頼を止めないことを確かめる
+        # OMP が読む hook を bun で動かすテスト
+        # 最初の依頼でだけ行う想起と project の記録
+        # 想起と Git の失敗や遅れに妨げられない依頼の処理
         memory-hook = runCheck "memory-hook" [ pkgs.bun pkgs.git pkgs.util-linux ] ''
           cp -r --no-preserve=mode ${./knowledge/memory} hook
           cd hook
@@ -232,11 +238,16 @@
         harvest =
           runCheck "harvest" [ pkgs.git ]
             "${pkgs.python3}/bin/python ${./knowledge/harvest/harvest_test.py} ${./knowledge/harvest/package} ${./knowledge/journal/package} ${lib.getExe memoryRuntime}";
-        # 一時の repository で judge-diff を走らせ、formatter の折り返しと文書を候補にせず、消えた assertion を挙げることを確かめる
+        # 一時の repository で judge-diff を走らせるテスト
+        # formatter の折り返しと文書は候補から除外
+        # 消えた assertion は候補として列挙
         judge-diff =
           runCheck "judge-diff" [ pkgs.git ]
             "${pkgs.python3}/bin/python ${./toolchain/package/judge-diff/judge_diff_test.py} ${./toolchain/package/judge-diff/judge_diff.py}";
-        # heavy-run accept が今の内容を一時の clone で走らせ、合格だけを鍵で再利用し、clone を消す
+        # heavy-run accept の動作
+        # 一時的な clone での現在の内容の実行
+        # 鍵を使った合格結果だけの再利用
+        # 実行後の clone の削除
         heavy-run =
           runCheck "heavy-run"
             [

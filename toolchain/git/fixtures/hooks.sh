@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 配備する hook 一式を global の hooksPath に置き、実際の git から起こす。
+# 配備する hook 一式を global の hooksPath に置いて実際の git から起動
 export HOME=$PWD/home GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=$PWD/home/.gitconfig
 mkdir -p "$HOME"
 git config --global core.hooksPath "$HOOKS"
@@ -19,7 +19,8 @@ git -C "$repo" remote add origin "$remote"
 git -C "$repo" config dotfiles.hooks.trusted true
 mkdir "$repo/.githooks"
 
-# repository の hook。名前、argv、stdin を marker へ控え、REPO_HOOK_STATUS で終わる。
+# 名前・argv・stdin を marker に記録する repository の hook
+# REPO_HOOK_STATUS での終了
 write_repo_hook() {
   local name=$1
   cat >"$repo/.githooks/$name" <<SCRIPT
@@ -128,7 +129,7 @@ expect_secret_rejected() {
   rm -- "$repo/$name"
 }
 
-# 信頼した repository では、dotfiles の検査の後に repository の hook が同じ argv で走る。
+# 信頼した repository では dotfiles の検査後に同じ argv で走る repository の hook
 write_repo_hook pre-commit
 write_repo_hook commit-msg
 commit first
@@ -136,7 +137,7 @@ grep -qx 'hook=pre-commit' "$marker" || fail 'repository pre-commit did not run'
 grep -qx 'hook=commit-msg' "$marker" || fail 'repository commit-msg did not run'
 grep -qx 'arg=.git/COMMIT_EDITMSG' "$marker" || fail 'repository commit-msg lost its argv'
 
-# dotfiles の検査が拒んだ commit では、repository の hook を走らせない。
+# dotfiles の検査で拒否された commit では repository の hook は実行対象外
 rm -f "$marker"
 if git -C "$repo" commit -q --allow-empty -m 'fix: update README' 2>/dev/null; then
   fail 'commit-msg accepted an invalid subject'
@@ -160,7 +161,8 @@ printf 'GITHUB_TOKEN="%s"\n' "ghp_$(printf 'b%.0s' {1..36})" >"$repo/assigned.tx
 expect_secret_rejected assigned.txt "ghp_$(printf 'b%.0s' {1..36})"
 commit recovered-assigned
 
-# 語の途中に接頭辞の綴りを含む識別子（Weighs_ の ghs_）は秘密ではない。綴りを分けて書くのは、配備済みの旧い hook がこの file を拒むため。
+# 語の途中に接頭辞の綴りを含む識別子（Weighs_ の ghs_）は秘密の検出対象外
+# 配備済みの古い hook にこの file を拒まれないように綴りを分けて記述
 printf 'public void Wei%s_audited_sheets_as_a_prior_of_c_sheets() { }\n' ghs >"$repo/Identifier.cs"
 git -C "$repo" add Identifier.cs
 git -C "$repo" commit -q -m 'test: 検査の追加' </dev/null \
@@ -183,7 +185,7 @@ grep -qx 'hook=pre-commit' "$marker" || fail 'repository pre-commit did not run 
 git -C "$repo" restore -- source.py
 rm -- "$age_key"
 
-# repository の hook の失敗は、その終了 status のまま git へ返る。
+# repository の hook が失敗したときにそのまま git へ返す終了 status
 rm -f "$marker"
 set +e
 (cd "$repo" && REPO_HOOK_STATUS=3 "$HOOKS/pre-commit")
@@ -197,7 +199,7 @@ if REPO_HOOK_STATUS=3 git -C "$repo" commit -q -m 'test: 検査の追加' 2>/dev
 fi
 git -C "$repo" commit -q -m 'test: 検査の追加'
 
-# pre-push の ref の一覧は、repository の hook へも同じ stdin で届く。
+# repository の hook にも同じ stdin で届く pre-push の ref の一覧
 rm -f "$marker"
 write_repo_hook pre-push
 head=$(git -C "$repo" rev-parse HEAD)
@@ -207,7 +209,7 @@ grep -qx 'hook=pre-push' "$marker" || fail 'repository pre-push did not run'
 grep -qx "arg=$remote" "$marker" || fail 'repository pre-push lost the remote URL'
 grep -qxF "$expected_stdin" "$marker" || fail 'repository pre-push did not receive the ref list'
 
-# git commit --fixup が作る autosquash の印は、件名の検査を元の件名で通る。
+# git commit --fixup が付ける autosquash の印があっても元の件名で検査に合格
 git -C "$repo" checkout -q -b fold-check
 printf 'draft\n' >"$repo/draft.txt"
 git -C "$repo" add draft.txt
@@ -216,13 +218,13 @@ printf 'final\n' >"$repo/draft.txt"
 git -C "$repo" commit -q -a --fixup=HEAD || fail 'commit-msg rejected a fixup! commit made by git commit --fixup'
 git -C "$repo" checkout -q main
 
-# dotfiles が検査を持たない hook でも、repository の hook は走る。
+# dotfiles に検査がない hook でも走る repository の hook
 rm -f "$marker"
 write_repo_hook post-checkout
 git -C "$repo" checkout -q -b topic
 grep -qx 'hook=post-checkout' "$marker" || fail 'repository post-checkout did not run'
 
-# 実行権の無い hook は走らせず、何も言わない。
+# 実行権のない hook は何も出力せずにスキップ
 rm -f "$marker"
 chmod -x "$repo/.githooks/post-checkout"
 git -C "$repo" checkout -q main 2>stderr
@@ -230,7 +232,8 @@ test ! -e "$marker" || fail 'a non-executable repository hook ran'
 test ! -s stderr || fail 'a non-executable repository hook produced output'
 chmod +x "$repo/.githooks/post-checkout"
 
-# 信頼していない repository の hook は走らせず、そのことを一行だけ伝える。
+# 信頼していない repository の hook は実行対象外
+# 実行を見送った旨を一行だけ通知
 rm -f "$marker"
 git -C "$repo" config --unset dotfiles.hooks.trusted
 git -C "$repo" checkout -q topic 2>stderr

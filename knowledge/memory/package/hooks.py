@@ -32,7 +32,7 @@ async def recall_project(client: Client, cwd: str, query: str) -> dict:
     try:
         return await client.recall(cwd, query, "project", 1600)
     except OutsideProject:
-        # 利用者の好みは Git の外の依頼にも効くため、project の記憶が無いだけとして扱う
+        # Git の外の依頼にも利用者の好みが効くため project の記憶だけを空として返却
         return {"scope": "project", "results": []}
 
 

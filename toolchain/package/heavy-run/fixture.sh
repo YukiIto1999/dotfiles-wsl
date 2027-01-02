@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# heavy-run accept を実際の git の作業木で起こし、取り出す内容、再利用の鍵、一時の clone の後片付けを確かめる。
-# HEAVY_RUN は heavy-run の実行 file。作業は呼んだ directory の中だけで行う。
+# 実際の git の作業木での heavy-run accept の動作確認
+# 確認項目は取り出す内容・再利用の鍵・一時的な clone の後片付け
+# HEAVY_RUN は heavy-run の実行 file
+# 作業範囲は呼び出し元の directory 内に限定
 : "${HEAVY_RUN:?HEAVY_RUN must point to heavy-run}"
 root=$PWD
 export HOME=$root/home XDG_CACHE_HOME=$root/cache GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=$root/home/.gitconfig
@@ -33,8 +35,10 @@ fail() {
   exit 1
 }
 
-# 受入の模型。走った回数を数え、走った場所と見えた内容を控え、ACCEPT_STATUS で終わる。
-# build の sandbox には /usr/bin/env が無いので、shebang に頼らず bash で起動する
+# ACCEPT_STATUS で終了する受入の模型
+# 実行回数の集計
+# 実行場所とそこで見えた内容の記録
+# build の sandbox に /usr/bin/env がないため shebang に頼らず bash で起動
 cat >"$root/accept.sh" <<'SCRIPT'
 echo run >>"$RUNS"
 { pwd; cat ../a.txt new.txt; [[ -e ../ignored.txt ]] && echo has-ignored; } >"$SEEN"
@@ -59,7 +63,9 @@ grep -qx 'untracked' "$seen" || fail "untracked file not in the clone"
 ran_in=$(head -1 "$seen")
 [[ "$ran_in" == "$root/work/.heavy-run-repo-"*/sub ]] || fail "did not run in a sibling clone: $ran_in"
 [[ ! -e "${ran_in%/sub}" ]] || fail "clone was not removed"
-# 走行中も元の repository に worktree を登録せず、ref と remote は元と同じに見え、取り出した木は clean である
+# 実行中も元の repository への worktree の登録なし
+# 元と同じに見える ref と remote
+# 取り出した木の clean な状態
 head=$(git -C "$repo" rev-parse HEAD)
 printf '%s\n' 1 "$head" "$head" "$head" https://example.invalid/repo.git | cmp - "$seen.git" ||
   fail "unexpected Git state in the clone: $(cat "$seen.git")"
@@ -84,19 +90,21 @@ ACCEPT_STATUS=3 accept && fail "failure was reused"
 [[ $(count) -eq 4 ]] || fail "failure was cached"
 ! compgen -G "$root/work/.heavy-run-repo-*" >/dev/null || fail "failed run left its clone"
 
-# 名前と存在しない PID だけが一致する無関係の directory は回収しない。
+# 名前と存在しない PID だけが一致する無関係な directory は回収対象外
 mkdir "$root/work/.heavy-run-repo-999999999"
 echo unrelated >"$root/work/.heavy-run-repo-999999999/data"
 accept || fail "accept after a failure failed"
 [[ $(count) -eq 5 ]] || fail "accept after a failure did not run"
 grep -qx unrelated "$root/work/.heavy-run-repo-999999999/data" || fail "unowned directory removed"
 
-# 外側の heavy-run の scope の中では取り出さずにその場で走らせ、記録しない
+# 外側の heavy-run の scope 内では取り出さずにその場で実行
+# この実行は記録の対象外
 HEAVY_RUN_SCOPE=verify accept || fail "nested accept failed"
 [[ $(count) -eq 6 ]] || fail "nested accept did not run"
 [[ $(head -1 "$seen") == "$repo/sub" ]] || fail "nested accept did not run in place"
 
-# ファイルが同じでも比較元が変わると結果が変わる。無関係な tag の追加では捨てない。
+# ファイルが同じでも比較元によって異なる結果
+# 無関係な tag を追加しても再利用できるように結果を保持
 git -C "$repo" tag unrelated
 accept || fail "accept after tag creation failed"
 [[ $(count) -eq 6 ]] || fail "unrelated tag invalidated reuse"
@@ -130,7 +138,7 @@ tree_only || fail "tree-only reuse failed"
 
 mkfifo "$root/ready" "$root/release"
 exec 7<>"$root/ready" 6<>"$root/release"
-# 先発の合格が、後発の --rerun が取り消した記録を復活させないこと。
+# 後発の --rerun が取り消した記録は先発が合格しても復活不可
 cat >"$root/overlap.sh" <<'SCRIPT'
 set -eu
 if [[ -n "${HOLD_PASS:-}" ]]; then
@@ -154,7 +162,8 @@ status=0
 ACCEPT_STATUS=5 overlap || status=$?
 [[ $status == 5 ]] || fail "earlier accept restored a revoked pass"
 
-# 親が強制終了しても子が使う書き込み不可の生成物は残し、子が終わったら再利用の経路でも回収する。
+# 親が強制終了しても子が使っている書き込み不可の生成物は保持
+# 子の終了後は再利用の経路でも回収
 cat >"$root/build.sh" <<'SCRIPT'
 set -eu
 mkdir -p build/locked
@@ -199,7 +208,8 @@ mv "$clone.saved" "$clone"
 tree_only || fail "accept after interrupted job failed"
 [[ ! -e "$clone" ]] || fail "unused clone survived interruption"
 
-# index と同時刻、同じ長さで書き換えた内容が取り出されること。時計の刻みや実行速度には依存させない。
+# 更新時刻が index と同じで長さも変わらなくても書き換え後の内容を取り出せるかの確認
+# 時計の刻みや実行速度に依存しない検証
 git -C "$repo" config core.trustctime false
 printf 'old\n' >"$repo/racy"
 touch -d '@1700000000' "$repo/racy"

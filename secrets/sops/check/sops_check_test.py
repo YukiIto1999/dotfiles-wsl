@@ -1,4 +1,6 @@
-"""実機の鍵は読まない。鍵と暗号文は検査ごとの一時ディレクトリで作る。"""
+"""実機の鍵は読み取りの対象外
+検査ごとの一時ディレクトリで作る鍵と暗号文
+"""
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
@@ -210,7 +212,7 @@ class Key(Fixture):
         recovery = self.root / "recovery"
         tool([CHECK["SOPS"], "updatekeys", "--yes", "secrets.json"], cwd=self.assets, SOPS_AGE_KEY_FILE=str(recovery))
         self.check("--key", "mobile", status=0)
-        # 宣言上は登録済みでも、この鍵で開ける包みだけを別の鍵のものにすり替える。
+        # 宣言上の登録はそのままにこの鍵で開ける包みだけを別の鍵のものにすり替え
         data = json.loads(self.store.read_text())
         entries = {v["recipient"]: v for v in data["sops"]["age"]}
         entries[self.public["host-mobile"]]["enc"] = entries[self.public["recovery"]]["enc"]

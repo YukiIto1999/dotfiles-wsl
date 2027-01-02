@@ -53,6 +53,10 @@ in
     };
   };
   virtualisation.oci-containers.backend = "docker";
+  # container の veth に IPv6 のリンクローカルアドレスを付けない。付け外しのたびに Chrome が待ち中の接続を
+  # ERR_NETWORK_CHANGED で閉じ、container を使う別の作業と並んだ browser のテストが落ちる。
+  # container の中と、既にある interface には効かない
+  boot.kernel.sysctl."net.ipv6.conf.default.addr_gen_mode" = 1;
 
   # project が起動する container の上限。宣言した backend は supportSlice の側に置く。
   # MemoryHigh を置かない理由は workstation/memory/module.nix と同じ

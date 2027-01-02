@@ -1,0 +1,82 @@
+[
+  {
+    "url": "https://files.pythonhosted.org/packages/15/8a/705cae21c7bc42829a0bd60bdaaa9237ba3d2f20c2a4021e03e8c7c1c0ef/cuda_bindings-13.5.1-cp311-cp311-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+    "hash": "sha256-AEthWmn9B+yhLz3PipNLu713u3bFw7LDuTi4fhPIhnY="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/57/a1/f429c98a636585afdbfdbcc54b60572b5f355326e2e4d4137640d4fa8bb3/cuda_pathfinder-1.10.2-py3-none-any.whl",
+    "hash": "sha256-iFLfRxXIFZKz7aiqUdxcEwMRZQftpfTgJQMFYoroyK8="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/d1/c7/a79086a62c98befcdb8349656c6f114e2db3b8b2422f6e25c97a7f2a9a3c/cuda_toolkit-13.0.3.0-py2.py3-none-any.whl",
+    "hash": "sha256-1pPKqiYSFN3X27YNaOccvtiE5owr51CXePMFHaC5HD8="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/3b/cd/154ca20c38269e05eff77c1464e6c1da89f50a6390b565e9d82e06bc11e1/nvidia_cublas-13.1.1.3-py3-none-manylinux_2_27_x86_64.whl",
+    "hash": "sha256-N5NqFtuP5KwfBlwhOTYGCKVDoJJ1yxoa9hLgjPoGVDY="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/33/6d/737d164b4837a9bbd202f5ae3078975f0525a55730fe871d8ed4e3b952b0/nvidia_cuda_cupti-13.0.85-py3-none-manylinux_2_25_x86_64.whl",
+    "hash": "sha256-TrAcCOhZv5JNIiJQ0uj4uP9tPbRyEojPNdFCUqTZM8g="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/c3/68/483a78f5e8f31b08fb1bb671559968c0ca3a065ac7acabfc7cee55214fd6/nvidia_cuda_nvrtc-13.0.88-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+    "hash": "sha256-rZttLq0kNfEcu2hogJ0q3u7jAum7lLzwU5x6QNgOhXU="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/2e/24/d1558f3b68b1d26e706813b1d10aa1d785e4698c425af8db8edc3dced472/nvidia_cuda_runtime-13.0.96-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+    "hash": "sha256-f4IlDXeCqiO2z+dl7MfbVUvTwocMQ/PRgh8dGK6/BUg="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/6e/5e/edb9c0ae051602c3ccaffe424256463636d639e27d7f302dde9975ef9e7a/nvidia_cudnn_cu13-9.20.0.48-py3-none-manylinux_2_27_x86_64.whl",
+    "hash": "sha256-DEXdjutQtgPweZWxswDGL/5qGYBIK4KzvPlKTKnUkwQ="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/a8/2f/7b57e29836ea8714f81e9898409196f47d772d5ddedddf1592eadb8ab743/nvidia_cufft-12.0.0.61-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+    "hash": "sha256-bET2ktzo/V/9Pj3xNLbNucL3LZnPQLYsMt3kXuqd2tM="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/3f/70/4f193de89a48b71714e74602ee14d04e4019ad36a5a9f20c425776e72cd6/nvidia_cufile-1.15.1.6-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+    "hash": "sha256-CKPs765aAcf1EXNRxk8Xx8Yu+l//2+JPx9KY2hnNC0Q="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/a5/9f/be0a41ca4a4917abf5cb9ae0daff1a6060cc5de950aec0396de9f3b52bc5/nvidia_curand-10.4.0.35-py3-none-manylinux_2_27_x86_64.whl",
+    "hash": "sha256-Gu4zpdpuHbCD/iuQCC3viRXzDzJI1YlrzsNqV52UG/w="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/5f/67/cba3777620cdacb99102da4042883709c41c709f4b6323c10781a9c3aa34/nvidia_cusolver-12.0.4.66-py3-none-manylinux_2_27_x86_64.whl",
+    "hash": "sha256-CnWdpd6lwOoQ/TB951zetZ5+pPy4rdCSSFm5RLq/ERI="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/fa/18/623c77619c31d62efd55302939756966f3ecc8d724a14dab2b75f1508850/nvidia_cusparse-12.6.3.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+    "hash": "sha256-KzyJyI0B7g5HfLf4LvYKEaS81Xtrh8M/eJNQtZdZNgs="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/34/7d/2661f2fb3ac4302f3a246f5fc030213ac60c1fe0bce84f9783dbd831dbb7/nvidia_cusparselt_cu13-0.8.1-py3-none-manylinux2014_x86_64.whl",
+    "hash": "sha256-eGzodWjDA/rbWvzHEC1FTNMEDXX2+GJvXbRg0YcfTdA="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/67/f4/58e4e91b6919367c7aafb8e36fce9aad1a3047e536bf7e2fd560927d3a4c/nvidia_nccl_cu13-2.29.7-py3-none-manylinux_2_18_x86_64.whl",
+    "hash": "sha256-7dgVOERnhuw7c5clQ+U7tDvK8L/I73bLZ5/MOQ/+E20="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/b6/09/fe593f429d7ebd80c48f62c2f15b8d73020dff8323e7894aa6daec09653a/nvidia_nvjitlink-13.5.79-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+    "hash": "sha256-pZIczHo7EQlS5gv6xrSIbSlvUm1RwHvu735RETZR3PA="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/3c/35/a9bf80a609e74e3b000fef598933235c908fcefcef9026042b8e6dfde2a9/nvidia_nvshmem_cu13-3.4.5-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+    "hash": "sha256-KQ8KLulMnzaHoCUC87kpmp+f6Cbm0Ch+4YSC541JW4A="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/c2/f3/d86c845465a2723ad7e1e5c36dcd75ddb82898b3f53be47ebd429fb2fa5d/nvidia_nvtx-13.0.85-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl",
+    "hash": "sha256-STbR1ngPvmjbRU9ecqQv9k0f1jl9+fNjrnhpMP1cHNQ="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/01/79/1f2d34ad7034ee1c7ffc1cf8bf0f8213af2a81df6ecdb3997ecec107c09d/torch-2.13.0-cp311-cp311-manylinux_2_28_x86_64.whl",
+    "hash": "sha256-YPzcsvOHbiEUbLRSTvBjl9cnyprV8CCBhUfiUHX+PLc="
+  },
+  {
+    "url": "https://files.pythonhosted.org/packages/cd/5e/fce69606f7f240297f163e25539906732b199530d486ce67ae319877e821/triton-3.7.1-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+    "hash": "sha256-Z0SVfp/WEKKWgOwjRgV9DIaUjtOBJGhnBxnzkelLRKU="
+  }
+]

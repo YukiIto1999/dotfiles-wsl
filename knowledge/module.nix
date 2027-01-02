@@ -142,6 +142,24 @@ let
   hindsightDigest = "sha256:5b6ef2b892703f0e82c448786349c88db60f06d8c9190432b68af00ce6dc45e3";
   commandCodeKey = "commandcode/api_key";
   commandCodeEnrolled = builtins.elem commandCodeKey cfg.secrets.paths;
+  gpu = cfg.knowledge.gpuReranking;
+  localReranker = prefix: ''
+    ${prefix}_PROVIDER=local
+    ${prefix}_LOCAL_MODEL=/opt/hindsight/models/reranker
+    ${prefix}_LOCAL_TRUST_REMOTE_CODE=false
+    ${prefix}_LOCAL_TIMEOUT=4
+    ${prefix}_LOCAL_BATCH_SIZE=8
+    ${prefix}_LOCAL_MAX_CONCURRENT=8
+  '';
+  gpuDocker = import ./hindsight/gpu.nix {
+    inherit
+      pkgs
+      lib
+      hindsightVersion
+      localReranker
+      ;
+    docker = config.virtualisation.docker.package;
+  };
 in
 {
   options.dotfiles.knowledge = {
@@ -160,6 +178,7 @@ in
       };
     };
     harvest.enable = lib.mkEnableOption "OMPの利用者発言からの記憶の収穫";
+    gpuReranking = lib.mkEnableOption "WSL の NVIDIA GPU による記憶の採点";
   };
 
   config = lib.mkIf ws.withSecrets {
@@ -198,10 +217,13 @@ in
         "--stop-timeout=45"
       ];
     };
-    systemd.services.docker-hindsight.serviceConfig = {
-      Restart = lib.mkForce "always";
-      RestartSec = "5s";
-      TimeoutStopSec = lib.mkForce "60s";
+    systemd.services.docker-hindsight = {
+      path = lib.mkIf gpu (lib.mkBefore [ gpuDocker ]);
+      serviceConfig = {
+        Restart = lib.mkForce "always";
+        RestartSec = "5s";
+        TimeoutStopSec = lib.mkForce "60s";
+      };
     };
 
     sops.secrets."opencode/go_api_key" = { };
@@ -231,16 +253,16 @@ in
         HINDSIGHT_API_EMBEDDINGS_PROVIDER=local
         HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL=/opt/hindsight/models/embedding
         HINDSIGHT_API_EMBEDDINGS_LOCAL_TRUST_REMOTE_CODE=false
-        HINDSIGHT_API_RERANKER_PROVIDER=local
-        HINDSIGHT_API_RERANKER_LOCAL_MODEL=/opt/hindsight/models/reranker
-        HINDSIGHT_API_RERANKER_LOCAL_TRUST_REMOTE_CODE=false
-        # 最初の依頼は想起を 8 秒しか待たない（memory/project-memory.ts）。既定の候補 300 件の rerank は CPU で 13 秒かかり、
-        # 呼び出し側が諦めた後も続いて次の想起を遅らせる。融合順の上位 100 件を 4 秒で切り上げ、残りは融合順のまま返す。
-        # 期限は batch の間でだけ見るので batch を小さくし、同時に始まる四つの session の二つずつの想起を待たせずに並べる。
+        # 最初の依頼は想起を 8 秒しか待たない（memory/project-memory.ts）。上位 100 件を 4 秒で切り上げ、残りは融合順で返す。
+        # 期限は batch の間でだけ見るので batch を小さくし、同時に始まる四つの session の二つずつの想起を並べる。
         HINDSIGHT_API_RERANKER_MAX_CANDIDATES_LOW=100
-        HINDSIGHT_API_RERANKER_LOCAL_TIMEOUT=4
-        HINDSIGHT_API_RERANKER_LOCAL_BATCH_SIZE=8
-        HINDSIGHT_API_RERANKER_LOCAL_MAX_CONCURRENT=8
+      ''
+      + localReranker "HINDSIGHT_API_RERANKER"
+      + lib.optionalString gpu ''
+        HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU=true
+        MKL_NUM_THREADS=6
+      ''
+      + ''
         OMP_NUM_THREADS=6
         OMP_WAIT_POLICY=PASSIVE
         HINDSIGHT_API_ENABLE_BANK_CONFIG_API=true

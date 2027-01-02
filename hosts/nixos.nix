@@ -15,6 +15,7 @@
       ];
     };
     knowledge = {
+      gpuReranking = true;
       journal = {
         enable = true;
         # 既存の日誌のファイル名には Windows のコンピューター名を使っている。

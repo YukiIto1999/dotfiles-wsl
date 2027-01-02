@@ -2,8 +2,8 @@ import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
 const MEMORY_BINARY = "@memoryBinary@";
 const MEMORY_HARNESS = "omp";
-// 想起と Git は最初の依頼の応答を待たせる。Hindsight の rerank は CPU の負荷で遅れ、load 27 では 15〜26 秒かかったため、
-// 8 秒で諦めて警告だけを出し、依頼の処理を先に進める（2026-11-26 の実測）
+// 想起と Git は最初の依頼の応答を待たせるため、8 秒で諦めて警告だけを出し、依頼の処理を先に進める。
+// Hindsight はこの期限に収まるように rerank を切り上げる（knowledge/module.nix）
 const RUN_TIMEOUT_MS = 8_000;
 // session の project の本体の場所を残す entry。読み手は knowledge/journal/package/journal.py の read_session
 const REPOSITORY_ENTRY = "project-memory-repository";

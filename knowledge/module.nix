@@ -234,6 +234,15 @@ in
         HINDSIGHT_API_RERANKER_PROVIDER=local
         HINDSIGHT_API_RERANKER_LOCAL_MODEL=/opt/hindsight/models/reranker
         HINDSIGHT_API_RERANKER_LOCAL_TRUST_REMOTE_CODE=false
+        # 最初の依頼は想起を 8 秒しか待たない（memory/project-memory.ts）。既定の候補 300 件の rerank は CPU で 13 秒かかり、
+        # 呼び出し側が諦めた後も続いて次の想起を遅らせる。融合順の上位 100 件を 4 秒で切り上げ、残りは融合順のまま返す。
+        # 期限は batch の間でだけ見るので batch を小さくし、同時に始まる四つの session の二つずつの想起を待たせずに並べる。
+        HINDSIGHT_API_RERANKER_MAX_CANDIDATES_LOW=100
+        HINDSIGHT_API_RERANKER_LOCAL_TIMEOUT=4
+        HINDSIGHT_API_RERANKER_LOCAL_BATCH_SIZE=8
+        HINDSIGHT_API_RERANKER_LOCAL_MAX_CONCURRENT=8
+        OMP_NUM_THREADS=6
+        OMP_WAIT_POLICY=PASSIVE
         HINDSIGHT_API_ENABLE_BANK_CONFIG_API=true
         HINDSIGHT_API_LLM_OUTPUT_LANGUAGE=Japanese
         HINDSIGHT_API_WORKER_ID=dotfiles-hindsight

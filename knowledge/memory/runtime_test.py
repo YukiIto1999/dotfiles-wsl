@@ -173,7 +173,7 @@ class Backend(BaseHTTPRequestHandler):
         bank = self.path.split("/")[4]
         if self.path.endswith("/memories/recall"):
             self.state["recalls"].append(body)
-            self.respond(self.state["recall_status"], {"results": []})
+            self.respond(self.state["recall_status"], {"results": self.state.get("recall_results", [])})
             return
         if self.state["retain_status"] != 200:
             self.respond(self.state["retain_status"], {})
@@ -689,6 +689,30 @@ class RuntimeContract(unittest.TestCase):
         for recall in Backend.state["recalls"]:
             self.assertIn("新しい訂正", recall["query"])
             self.assertNotIn("old-history-marker", recall["query"])
+
+    def test_a_prompt_outside_git_still_recalls_the_global_scope(self):
+        Backend.state["banks"].add("user-preferences")
+        Backend.state["recall_results"] = [{"id": "pref", "text": "結論から書く"}]
+        outside = self.root / "not-a-project"
+        outside.mkdir(exist_ok=True)
+        result = self.command("hook", {"cwd": str(outside), "prompt": "新しい訂正です。"}, "--harness", "omp", "prompt-submit")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("結論から書く", result.stdout)
+        self.assertIn('"scope":"global"', result.stdout)
+        recalled = [path for method, path in Backend.state["requests"] if method == "POST"]
+        self.assertEqual(recalled, ["/v1/default/banks/user-preferences/memories/recall"])
+
+    def test_a_broken_repository_does_not_silently_fall_back_to_global_memories(self):
+        Backend.state["banks"].add("user-preferences")
+        Backend.state["recall_results"] = [{"id": "pref", "text": "結論から書く"}]
+        broken = self.root / "broken"
+        (broken / ".git").mkdir(parents=True)
+        nested = broken / "src"
+        nested.mkdir()
+        result = self.command("hook", {"cwd": str(nested), "prompt": "新しい訂正です。"}, "--harness", "omp", "prompt-submit")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unavailable", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_a_backend_failure_is_not_hidden_by_the_empty_prompt_rule(self):
         Backend.state["banks"].update({self.bank(), "user-preferences"})

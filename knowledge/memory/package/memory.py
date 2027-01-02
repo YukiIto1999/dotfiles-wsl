@@ -61,6 +61,10 @@ class MemoryFailure(Exception):
         super().__init__(f"{code}: {detail}")
 
 
+class OutsideProject(MemoryFailure):
+    pass
+
+
 class _RequestOutcomeUnknown(Exception):
     pass
 
@@ -146,14 +150,19 @@ def project_bank(cwd: str) -> str:
             capture_output=True,
             text=True,
             timeout=2,
-            env={key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+            env={key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | {"LC_ALL": "C"},
             check=True,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         # 負荷による時間切れや起動の失敗は cwd が Git の project でない根拠にならない。呼び出し側が確かめ直す失敗にする
         raise MemoryFailure("unavailable", f"git could not report the project identity ({type(error).__name__}); retry later") from None
-    except subprocess.CalledProcessError:
-        raise MemoryFailure("invalid_input", "cannot establish canonical Git project identity") from None
+    except subprocess.CalledProcessError as error:
+        # 管理外でも壊れたリポジトリでも終了値は 128。空の .git は診断文まで管理外と同じになる。
+        if error.returncode == 128 and error.stderr.startswith("fatal: not a git repository (or any "):
+            directory = Path(cwd).resolve()
+            if not any(os.path.lexists(parent / ".git") for parent in (directory, *directory.parents)):
+                raise OutsideProject("invalid_input", "cannot establish canonical Git project identity") from None
+        raise MemoryFailure("unavailable", "git could not report the project identity; retry later") from None
     try:
         common = Path(result.stdout.strip()).resolve(strict=True)
     except OSError:

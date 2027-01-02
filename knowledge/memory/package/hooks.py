@@ -1,6 +1,6 @@
 import asyncio
 
-from memory import Client, MemoryFailure, canonical, safe_text, strip_injection
+from memory import Client, MemoryFailure, OutsideProject, canonical, safe_text, strip_injection
 
 
 def injection(results: list[dict]) -> str:
@@ -28,6 +28,14 @@ def injection(results: list[dict]) -> str:
     )
 
 
+async def recall_project(client: Client, cwd: str, query: str) -> dict:
+    try:
+        return await client.recall(cwd, query, "project", 1600)
+    except OutsideProject:
+        # 利用者の好みは Git の外の依頼にも効くため、project の記憶が無いだけとして扱う
+        return {"scope": "project", "results": []}
+
+
 async def run_hook(client: Client, harness: str, event: str, payload: dict) -> str:
     cwd = payload.get("cwd")
     if not isinstance(cwd, str):
@@ -46,7 +54,7 @@ async def run_hook(client: Client, harness: str, event: str, payload: dict) -> s
                     return ""
                 query = safe_text(query, "prompt", 128000)[:2000]
             async with asyncio.TaskGroup() as group:
-                project = group.create_task(client.recall(cwd, query, "project", 1600))
+                project = group.create_task(recall_project(client, cwd, query))
                 preferences = group.create_task(client.recall(cwd, query, "global", 400))
             context = injection([project.result(), preferences.result()])
             if not context:

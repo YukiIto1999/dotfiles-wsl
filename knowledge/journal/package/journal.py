@@ -359,7 +359,7 @@ def model_diagnostic(stderr: str) -> str:
 
 
 def summarize(options: argparse.Namespace, question: Question, material: str) -> list[Any]:
-    # cwd を Git の外に置く。project memory の hook が動いても想起先の project を決められず、記憶を model の入力へ混ぜない。
+    # 記憶を model の入力へ混ぜない。記憶の hook は --no-extensions で読み込まれず、cwd も Git の外に置くので project を決められない。
     # 一時 directory の場所は TMPDIR で変わるため、work tree の中なら model を呼ばずに止める
     with tempfile.TemporaryDirectory(prefix="agent-journal-") as workdir:
         inside = run(["git", "-C", workdir, "rev-parse", "--is-inside-work-tree"], capture_output=True)

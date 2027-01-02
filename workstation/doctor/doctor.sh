@@ -11,7 +11,6 @@ esac
 
 repo=@dotfilesDir@
 minimum_free_gib=@minimumFreeGiB@
-hindsight_url=@hindsightUrl@
 omp_broker_url=@ompBrokerUrl@
 standard_dir=@standardDir@
 host=@hostName@
@@ -140,11 +139,25 @@ if [ "$profile" != public ]; then
   else
     fail "missing Git identity or gh configuration" "check docs/sops-enrollment.md and the activation log; then run gh auth status"
   fi
-  if curl -fsS -m 5 "$hindsight_url/health" >/dev/null 2>&1; then
-    pass "Hindsight answers at $hindsight_url"
-  else
-    fail "Hindsight does not answer at $hindsight_url" "systemctl status docker-hindsight.service"
-  fi
+  # A healthy endpoint does not mean that memories arrive, so run the recall of a first prompt within
+  # the limit that the sessions give it (RUN_TIMEOUT_MS in knowledge/memory/project-memory.ts).
+  recall_bytes=$(printf '{"cwd":"%s","prompt":"開発機の設定を変えて配備する"}' "$repo" |
+    timeout 8 dotfiles-memory hook --harness omp prompt-submit | wc -c)
+  case $? in
+    0)
+      if [ "$recall_bytes" -gt 0 ]; then
+        pass "project memory recall finishes within 8 seconds"
+      else
+        warn "no memories returned; time to deliver a memory is unverified" \
+          "check for saved memories in this project or the user preferences before measuring again"
+      fi
+      ;;
+    124)
+      warn "project memory recall did not finish within 8 seconds" \
+        "sessions start without memories; compare the load above with the Reranking lines of docker logs --since 10m hindsight"
+      ;;
+    *) fail "project memory recall failed" "systemctl status docker-hindsight.service" ;;
+  esac
 fi
 
 # 9. The auth broker refreshes the OMP logins. Sessions started while it is down fall back to agent.db.

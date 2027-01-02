@@ -25,7 +25,6 @@ let
     "@python@" = lib.getExe pkgs.python3;
     "@pressure@" = "${./pressure.py}";
     "@supportSlice@" = lib.escapeShellArg cfg.memory.supportSlice;
-    "@hindsightUrl@" = "http://127.0.0.1:3111";
     "@ompBrokerUrl@" = config.dotfiles.agents.ompBrokerUrl;
     "@auth@" = "${./auth.py}";
     "@standardDir@" = lib.escapeShellArg cfg.standardDir;
